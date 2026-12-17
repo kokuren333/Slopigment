@@ -13,6 +13,7 @@ struct PenSettings {
     bool wet, pressure_width, pressure_opacity;
     TipShape shape;
     int grain;
+    Deposition deposition{Deposition::Uniform};
     bool operator==(const PenSettings&) const = default;
 };
 

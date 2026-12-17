@@ -266,6 +266,7 @@ void App::poll_preset() {
             if (const auto& profile = brush->expression) {
                 next.shape = profile->shape;
                 next.grain = profile->grain;
+                next.deposition = profile->deposition;
                 next.pressure_width = profile->pressure_width;
                 next.pressure_opacity = profile->pressure_opacity;
             } else {
@@ -273,6 +274,7 @@ void App::poll_preset() {
                 // Pressure assignments were independent user controls before v2.
                 next.shape = TipShape::Round;
                 next.grain = 0;
+                next.deposition = Deposition::Uniform;
                 next.pressure_width = workbench_->pressure_width_enabled();
                 next.pressure_opacity = workbench_->pressure_enabled();
             }

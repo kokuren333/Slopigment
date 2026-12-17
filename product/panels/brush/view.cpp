@@ -128,7 +128,19 @@ struct Painter {
             text(box, name, !enabled ? c.dim : on ? c.accent : c.soft, 12);
         };
         draw(row, c.rail);
-        item(side(row, 0, a), Action::Vary, live ? u8"設定どおり" : u8"太さと濃さ");
+        if (live) {
+            const bool short_labels = row.width < scale(248);
+            const auto mode = [&](int n, Action action, const Text& label) {
+                const int begin = wb::mul(row.width, n, 4);
+                item(side(row, begin, wb::mul(row.width, n+1, 4)-begin), action, label);
+            };
+            mode(0, Action::Vary, short_labels ? u8"設定" : u8"設定どおり");
+            mode(1, Action::Opacity, short_labels ? u8"幅固定" : u8"太さ固定");
+            mode(2, Action::Constant, u8"一定圧");
+            mode(3, Action::Crossing, u8"交差");
+            return;
+        }
+        item(side(row, 0, a), Action::Vary, u8"太さと濃さ");
         item(side(row, a, b - a), Action::Opacity, u8"太さ固定");
         item(side(row, b, row.width - b), Action::Constant, u8"一定圧");
     }
@@ -163,14 +175,16 @@ struct Painter {
         choice(a, box, on);
         text(box, name, !enabled || !available ? c.dim : on ? c.accent : c.ink, 12);
     }
-    void wet(Rect row, bool on) {
-        hit(Action::Wet, row, on ? u8"ウェット混色　オン" : u8"ウェット混色　オフ", on);
+    void wet(Rect row, bool on, bool available = true) {
+        hit(Action::Wet, row, !available ? u8"ウェット混色は塗り重ね「均一」で選べます" :
+             on ? u8"ウェット混色　オン" : u8"ウェット混色　オフ", on);
+        if (!available) out.controls.back().hit.enabled = false;
         if (held == id(Action::Wet)) draw(row, c.active);
         text(side(row, 0, row.width - scale(76)), u8"ウェット混色",
-             enabled ? c.ink : c.dim, 13, wb::Align::Start);
+             enabled && available ? c.ink : c.dim, 13, wb::Align::Start);
         const auto status = side(row, row.width - scale(76), scale(76));
         text(side(status, 0, scale(39)), on ? u8"オン" : u8"オフ",
-             on && enabled ? c.accent : c.soft, 12);
+             !available ? c.dim : on && enabled ? c.accent : c.soft, 12);
         const auto box = wb::centered(side(status, scale(42), scale(34)), scale(32), scale(16));
         draw(box, on && enabled ? c.accent : c.track);
         const int pad = scale(3), size = box.height - 2 * pad;
@@ -188,10 +202,11 @@ void studio(Painter& p, const Tools& t, Preview preview, const surface::List* ru
     const int height = std::min(box.height, p.scale(600));
     int cursor = 0;
     const auto row = [&](int units) {
-        const int top = wb::mul(height, cursor, 340);
+        constexpr int total = 362;
+        const int top = wb::mul(height, cursor, total);
         cursor += units;
         return Rect{box.x + inset, box.y + top, box.width - 2 * inset,
-                    wb::mul(height, cursor, 340) - top};
+                    wb::mul(height, cursor, total) - top};
     };
     const auto cell = [](Rect r, int i, int count) {
         const int left = wb::mul(r.width, i, count);
@@ -222,7 +237,8 @@ void studio(Painter& p, const Tools& t, Preview preview, const surface::List* ru
     r = row(18);
     const int split = p.scale(54);
     p.text(side(r, 0, split), u8"筆跡見本", c.ink, 12, wb::Align::Start);
-    p.text(side(r, split, r.width - split), u8"模擬筆圧は見本用", c.soft, 12, wb::Align::End);
+    p.text(side(r, split, r.width - split), preview.profile == Action::Crossing ? u8"見本の濃度 70%" :
+           u8"模擬筆圧は見本用", c.soft, 12, wb::Align::End);
     p.paper(row(44), runs);
     p.profiles(row(20), preview.profile, true);
     p.slider(row(20), Action::Pressure, u8"模擬筆圧", preview.pressure, true);
@@ -244,7 +260,16 @@ void studio(Painter& p, const Tools& t, Preview preview, const surface::List* ru
     p.slider(row(20), Action::Grain, u8"紙目", t.grain, true);
     p.slider(row(20), Action::Stabilization, stabilization_label, t.stabilization, true);
     p.rule(row(2).y);
-    p.wet(row(22), t.wet);
+    r = row(22);
+    const int label = p.scale(62);
+    const auto options = side(r, label, r.width-label);
+    const bool buildup = t.deposition == Deposition::Buildup;
+    p.text(side(r, 0, label), u8"塗り重ね", p.enabled ? c.ink : c.dim, 12, wb::Align::Start);
+    p.draw(options, c.rail);
+    p.button(cell(options, 0, 2), Action::Uniform, u8"均一", !buildup);
+    p.button(cell(options, 1, 2), Action::Buildup, u8"蓄積", buildup, !t.wet);
+    if (t.wet) p.out.controls.back().label = u8"蓄積はウェット混色をオフにすると選べます";
+    p.wet(row(22), t.wet, !buildup);
     p.slider(row(20), Action::Pickup, u8"拾う量", t.pickup, true);
     p.slider(row(20), Action::Deposit, u8"塗布量", t.deposit, true);
 }

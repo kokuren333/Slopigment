@@ -357,7 +357,8 @@
       {"symbol":"spacing","label":"間隔"},
       {"symbol":"eraser","label":"消しゴム"},
       {"symbol":"shape","label":"筆先の形","gap":"単体助手の筆先は丸型のみ。"},
-      {"symbol":"grain","label":"紙目の強さ","gap":"単体助手の筆跡に紙目を指定できない。"}
+      {"symbol":"grain","label":"紙目の強さ","gap":"単体助手の筆跡に紙目を指定できない。"},
+      {"symbol":"deposition","label":"付着方式","gap":"単体助手の筆跡は均一。移動に応じた重ね付きは Studio のブラシ設定でのみ選択できる。"}
     ]},
     {"kind":"settings","group":"input.TrialDevice","file":"modules/input/module.hpp","scan":"struct","items":[
       {"symbol":"token","label":"合成機器トークン"},

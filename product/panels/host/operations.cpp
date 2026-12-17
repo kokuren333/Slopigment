@@ -96,6 +96,7 @@ std::string Host::request(std::string_view line,Origin origin,bool blocked) {
                            {"stabilization",tools_.stabilization},
                            {"pressure_width",tools_.pressure_width},{"pressure_opacity",tools_.pressure_opacity},
                            {"grain",tools_.grain},{"pen_slot",static_cast<int>(tools_.pens.active)},
+                           {"deposition",tools_.deposition==Deposition::Buildup ? "buildup" : "uniform"},
                            {"shape",tools_.shape==TipShape::Flat ? "flat" : tools_.shape==TipShape::Soft ? "soft" :
                                     tools_.shape==TipShape::Ink ? "ink" : "round"},
                            {"wet",tools_.wet},{"lasso",tools_.lasso},

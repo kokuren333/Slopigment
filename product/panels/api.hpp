@@ -28,9 +28,10 @@ struct Tools {
     int grain{}; // 0..100
     bool pressure_width{}, pressure_opacity{true};
     brush_panel::PenBank pens{};
+    Deposition deposition{Deposition::Uniform};
 
     [[nodiscard]] brush_panel::PenSettings pen() const {
-        return {radius_px, stabilization, pickup, deposit, wet, pressure_width, pressure_opacity, shape, grain};
+        return {radius_px, stabilization, pickup, deposit, wet, pressure_width, pressure_opacity, shape, grain, deposition};
     }
     void apply(brush_panel::PenSettings settings) {
         radius_px = settings.radius_px;
@@ -42,6 +43,7 @@ struct Tools {
         pressure_opacity = settings.pressure_opacity;
         shape = settings.shape;
         grain = settings.grain;
+        deposition = settings.deposition;
     }
 };
 struct Control {

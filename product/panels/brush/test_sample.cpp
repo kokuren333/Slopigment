@@ -159,8 +159,30 @@ void studio_samples() {
     CHECK(!sample(t,live));
 }
 
+void deposition_sample() {
+    Tools t;
+    t.apply(stock[0]);
+    const Preview cross{Action::Crossing,65535,true};
+    const auto uniform = sample(t,cross).value();
+    t.deposition = Deposition::Buildup;
+    const auto layered = sample(t,cross).value();
+    const auto peak = [&](const StrokeSample& s,int x) {
+        std::uint16_t a{};
+        for (int y=0; y<h; ++y) a=std::max(a,pixel(s,x,y).a);
+        return a;
+    };
+    CHECK(peak(uniform,60) == pixel(uniform,middle).a);
+    CHECK(pixel(layered,middle).a > peak(layered,60) && peak(layered,60) > 0);
+    CHECK(sample(t,cross)->rgb == layered.rgb);
+    CHECK(!sample(t,{Action::Crossing,65535}));
+    CHECK(clear(sample(t,{Action::Crossing,0,true}).value()));
+    t.wet = true;
+    CHECK(!sample(t,cross));
+}
+
 void sample_tests() {
     studio_samples();
+    deposition_sample();
     pressure_shape();
     fixed_width_coverage();
     input_and_response();

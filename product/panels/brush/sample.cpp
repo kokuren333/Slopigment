@@ -10,6 +10,25 @@ constexpr int half = 80;
 using Path = std::array<Sample, 2 * half + 1>;
 using color::Rgba16;
 
+// A single connected gesture with two diagonal passes and a turn off to
+// the side. Both passes use the same pressure, isolating coverage buildup
+// from input strength. This never draws on the user's document.
+Path crossing(int pressure) {
+    constexpr int l=24, r=184, top=16, bottom=48;
+    Path result{};
+    const auto line = [&](int begin, int count, int x0, int y0, int x1, int y1) {
+        for (int i=0; i<=count; ++i) {
+            const int x = (x0*(count-i)+x1*i+count/2)/count;
+            const int y = (y0*(count-i)+y1*i+count/2)/count;
+            result[static_cast<std::size_t>(begin+i)] = {x,y,static_cast<std::uint16_t>(pressure),true};
+        }
+    };
+    line(0,70,l,top,r,bottom);
+    line(70,20,r,bottom,r,top);
+    line(90,70,r,top,l,bottom);
+    return result;
+}
+
 // One centre per column, identical travel for all three pressure comparisons.
 // The ends retain a light positive contact. There is no extra distance taper.
 Path path(Preview preview) {
@@ -72,10 +91,12 @@ bool studio_line(StrokeSample& out, const Tools& tools, Preview preview, const P
                  Rgba16 matte, Rgba16 stripe) {
     if (tools.grain < 0 || tools.grain > 100 || !valid_stabilization(tools.stabilization) ||
         preview.density < 1 || preview.density > 100) return false;
-    const Brush tip{tools.radius_px, 0, false, tools.shape, std::uint8_t(tools.grain)};
+    if (tools.wet && tools.deposition == Deposition::Buildup) return false;
+    const Brush tip{tools.radius_px, 0, false, tools.shape, std::uint8_t(tools.grain), tools.deposition};
     if (!tip.valid_tip()) return false;
     const WidthDynamics dynamics{tools.pressure_width && preview.profile != Action::Opacity,
-                                 tools.pressure_opacity, std::uint8_t(preview.density)};
+                                 tools.pressure_opacity,
+                                 std::uint8_t(preview.profile == Action::Crossing ? 70 : preview.density)};
     const core::BrushPaint paint{tools.foreground, std::uint16_t(tools.pickup),
                                  std::uint16_t(tools.deposit), tools.wet, dynamics};
     core::Document scratch(1, width, height);
@@ -126,12 +147,12 @@ std::optional<StrokeSample> sample(const Tools& tools, Preview preview) {
         tools.radius_px < 1 || tools.radius_px > height / 2 ||
         paint.r > paint.a || paint.g > paint.a || paint.b > paint.a ||
         (preview.profile != Action::Vary && preview.profile != Action::Opacity &&
-         preview.profile != Action::Constant)) return {};
+         preview.profile != Action::Constant && !(preview.live && preview.profile == Action::Crossing))) return {};
 
     StrokeSample out;
     out.ink.reserve(width * height);
     out.rgb.reserve(width * height);
-    const auto centres = path(preview);
+    const auto centres = preview.profile == Action::Crossing ? crossing(preview.pressure) : path(preview);
     const bool fixed = preview.profile == Action::Opacity || (preview.live && !tools.pressure_width);
     const brush::Settings tip{fixed ? tools.radius_px : 1, tools.radius_px};
     const brush::Dynamics dynamics(tip);

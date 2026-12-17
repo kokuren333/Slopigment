@@ -43,6 +43,7 @@ void expressive_brush() {
     const auto& tip = *all->brush->expression;
     CHECK(tip.shape == TipShape::Round && tip.grain == 100);
     CHECK(tip.pressure_width && !tip.pressure_opacity);
+    CHECK(tip.deposition == slopigment::Deposition::Uniform);
     const auto check_shape = [&](const char* value, TipShape shape) {
         const auto alternate = parse(v2 + base + R"(,"grain":0,"shape":")" + value +
             R"(","pressure_width":false,"pressure_opacity":true}})");
@@ -77,13 +78,58 @@ void expressive_brush() {
     bad_field("100", R"(1,"asset":"data")");
 }
 
+void deposition_modes() {
+    using slopigment::Deposition;
+    using slopigment::TipShape;
+    const std::string_view v3 = R"({"version":3,"name":"グレーズ","brush":{)";
+    const std::string fields = R"("radius_px":12,"stabilization":15,"pickup":0,"deposit":65535,"wet":false,)"
+        R"("shape":"round","grain":0,"pressure_width":false,"pressure_opacity":true)";
+    const auto preset_with = [&](std::string_view extra) {
+        return std::string(v3) + fields + std::string(extra) + R"(},"colors":["#886644"]})";
+    };
+    const auto buildup = parse(preset_with(R"(,"deposition":"buildup")"));
+    CHECK(buildup && buildup->brush && buildup->brush->expression && buildup->colors.size() == 1);
+    CHECK(buildup->brush->deposit == 65535 && !buildup->brush->wet);
+    CHECK(buildup->brush->expression->shape == TipShape::Round);
+    CHECK(buildup->brush->expression->deposition == Deposition::Buildup);
+    const auto uniform = parse(preset_with(R"(,"deposition":"uniform")"));
+    CHECK(uniform && uniform->brush && uniform->brush->expression);
+    CHECK(uniform->brush->expression->deposition == Deposition::Uniform);
+    const auto make_wet = [](std::string preset) {
+        const auto at = preset.find(R"("wet":false)");
+        CHECK(at != std::string::npos);
+        return preset.replace(at, std::string_view(R"("wet":false)").size(), R"("wet":true)");
+    };
+    const auto wet = parse(make_wet(preset_with(R"(,"deposition":"uniform")")));
+    CHECK(wet && wet->brush && wet->brush->wet);
+    CHECK(!parse(make_wet(preset_with(R"(,"deposition":"buildup")"))));
+    const auto palette_only = parse(R"({"version":3,"name":"色だけ","colors":["#abcdef"]})");
+    CHECK(palette_only && !palette_only->brush && palette_only->colors.size() == 1);
+    const auto orphan = parse(R"({"version":3,"name":"n","colors":["#abcdef"],"deposition":"uniform"})");
+    CHECK(!orphan);
+    for (const char* bad : {"", R"(,"deposition":"Buildup")", R"(,"deposition":"buildup ")",
+        R"(,"deposition":"flow")", R"(,"deposition":true)", R"(,"deposition":1)",
+        R"(,"deposition":null)", R"(,"deposition":["buildup"])",
+        R"(,"deposition":"buildup","deposition":"uniform")",
+        R"(,"deposition":"buildup","deposition":"uniform")",
+        R"(,"accumulation":"buildup")", R"(,"deposition":"uniform","density_percent":40)"}) {
+        CHECK(!parse(preset_with(bad)));
+    }
+    auto misversioned = preset_with(R"(,"deposition":"buildup")");
+    constexpr auto version_field = std::string_view(R"("version":3)");
+    const auto version_pos = misversioned.find(version_field);
+    CHECK(version_pos != std::string::npos);
+    misversioned[version_pos + version_field.size() - 1] = '2';
+    CHECK(!parse(misversioned)); // v2 remains a closed schema.
+}
+
 void closed_schema() {
     for (const char* input : {
         "", "[]", "{}", "null", R"({"version":1,"name":"n"})",
         R"({"name":"n","colors":["#101010"]})",
         R"({"version":1,"colors":["#101010"]})",
         R"({"version":1,"name":2,"colors":["#101010"]})",
-        R"({"version":3,"name":"n","colors":["#101010"]})",
+        R"({"version":4,"name":"n","colors":["#101010"]})",
         R"({"version":0,"name":"n","colors":["#101010"]})",
         R"({"version":true,"name":"n","colors":["#101010"]})",
         R"({"version":1.0,"name":"n","colors":["#101010"]})",
@@ -149,6 +195,7 @@ void bounds_and_text() {
 int main() {
     valid_presets();
     expressive_brush();
+    deposition_modes();
     closed_schema();
     bounds_and_text();
 }
