@@ -24,6 +24,7 @@ Workspace::Impl::Impl(Session& s,Services config,const Impl* old,bool imported)
         shape=old->shape;
         grain=old->grain;
         deposition=old->deposition;
+        spacing=old->spacing;
         stabilization=old->stabilization;
         services.curve=old->services.curve;
         fold_brush=old->fold_brush;

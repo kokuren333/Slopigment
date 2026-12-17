@@ -8,6 +8,7 @@ namespace slopigment::studio::livepaint {
 bool valid(const dockui::Tools& tools) {
     const auto c = tools.foreground;
     return tools.radius_px > 0 && tools.radius_px <= Canvas::max_radius &&
+           tools.spacing_px >= 0 && tools.spacing_px <= tools.radius_px &&
            tools.grain >= 0 && tools.grain <= 100 && tools.shape <= TipShape::Ink &&
            tools.deposition <= Deposition::Buildup && !(tools.wet && tools.deposition == Deposition::Buildup) &&
            dockui::brush_panel::valid_stabilization(tools.stabilization) &&
@@ -72,6 +73,7 @@ Verdict Workspace::select_brush_preset(Target expected, const dockui::Tools& too
     ui.shape = tools.shape;
     ui.grain = static_cast<std::uint8_t>(tools.grain);
     ui.deposition = tools.deposition;
+    ui.spacing = tools.spacing_px;
     ui.preview.reset();
     ui.rebuild();
     return Verdict::Ready;

@@ -69,6 +69,8 @@ bool BrushPanel::current(const Context& ctx, const Tools& tools) const {
            (!ctx.workspace.has_paint_settings() ||
             (tools.pressure_width == ctx.workspace.pressure_width_enabled() &&
              tools.pressure_opacity == ctx.workspace.pressure_enabled())) &&
+           tools.pens.browse == press_->initial.pens.browse &&
+           tools.pens.registry.custom().size() == press_->initial.pens.registry.custom().size() &&
            same_brush(tools, press_->initial);
 }
 
@@ -91,16 +93,25 @@ Result BrushPanel::execute(Context& ctx, Tools& tools, const Command& cmd) {
             const bool changed = std::exchange(preview_.profile,a) != a;
             return {true, changed, Verdict::Ready, u8"一筆で交差する見本（濃度70%）"};
         }
+        if (a == Action::LibraryPrevious || a == Action::LibraryNext) {
+            if (cmd.value || !tools.pens.scroll(a == Action::LibraryNext)) return denied(Verdict::Invalid);
+            return {true,true,Verdict::Ready,{}};
+        }
         auto next = tools;
         Text message;
         const bool choose = a >= Action::Standard && a <= Action::Imported;
         if (choose || a == Action::ResetPen) {
             if (cmd.value) return denied(Verdict::Invalid);
+            const auto* candidate = next.pens.candidate();
             const auto index = choose ? id(a) - id(Action::Standard) : tools.pens.active;
-            const auto settings = next.pens.choose(index, tools.pen(), !choose);
+            if (a == Action::Imported && !candidate) return denied(Verdict::Invalid);
+            const auto settings = a == Action::Imported ? next.pens.choose(candidate->id,tools.pen()) :
+                                                          next.pens.choose(index,tools.pen(),!choose);
             if (!settings) return denied(Verdict::Invalid);
             next.apply(*settings);
-            message = Text(pen_names[index]) + (choose ? u8" を選択" : u8" の設定を戻しました");
+            const auto label = next.pens.active < file_slot ? Text(pen_names[next.pens.active]) :
+                                       gui::utf8(next.pens.registry.custom()[next.pens.active-file_slot].label);
+            message = label + (choose ? u8" を選択" : u8" の設定を戻しました");
         } else if (a == Action::Grain) {
             if (!cmd.value || *cmd.value < 0 || *cmd.value > 100) return denied(Verdict::Invalid);
             next.grain = *cmd.value;
@@ -183,6 +194,7 @@ Result BrushPanel::execute(Context& ctx, Tools& tools, const Command& cmd) {
         if (reply.verdict != Verdict::Ready) return denied(reply.verdict);
         if (ctx.workspace.diameter() != diameter) return denied(Verdict::Invalid);
         tools.radius_px = diameter / 2;
+        tools.spacing_px = std::min(tools.spacing_px,tools.radius_px);
     }
     return {true, changed, Verdict::Ready, u8"ブラシの太さ " + gui::number(unsigned(diameter)) + u8" px"};
 }

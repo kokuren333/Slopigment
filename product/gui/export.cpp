@@ -256,43 +256,9 @@ void App::poll_preset() {
         return;
     }
     try {
-        auto next = dock_->tools();
-        if (const auto& brush = preset->brush) {
-            next.radius_px = brush->radius_px;
-            next.stabilization = brush->stabilization;
-            next.pickup = brush->pickup;
-            next.deposit = brush->deposit;
-            next.wet = brush->wet;
-            if (const auto& profile = brush->expression) {
-                next.shape = profile->shape;
-                next.grain = profile->grain;
-                next.deposition = profile->deposition;
-                next.pressure_width = profile->pressure_width;
-                next.pressure_opacity = profile->pressure_opacity;
-            } else {
-                // Legacy presets describe a plain round tip, not the previous tool's grain.
-                // Pressure assignments were independent user controls before v2.
-                next.shape = TipShape::Round;
-                next.grain = 0;
-                next.deposition = Deposition::Uniform;
-                next.pressure_width = workbench_->pressure_width_enabled();
-                next.pressure_opacity = workbench_->pressure_enabled();
-            }
-        }
-        if (!preset->colors.empty()) {
-            auto colors = std::make_shared<std::vector<std::uint32_t>>();
-            colors->reserve(preset->colors.size());
-            for (const auto& c : preset->colors)
-                colors->push_back((std::uint32_t(c[0]) << 16) |
-                                  (std::uint32_t(c[1]) << 8) | std::uint32_t(c[2]));
-            next.palette = std::move(colors);
-        }
-        const auto result = dock_->import_preset(opening_, std::move(next), bool(preset->brush),
-                                                 !preset->colors.empty());
-        if (result == Verdict::Ready) {
-            studio_layout();
-            notify(u8"プリセットを適用しました。原稿の画素は変更していません");
-        } else notify(u8"プリセットを適用できません。原稿または操作の状態を確認してください");
+        auto result = dock_->import_preset(opening_, *preset);
+        if (result.verdict == Verdict::Ready) studio_layout();
+        notify(std::move(result.message));
     } catch (...) { notify(u8"プリセットの表示を完了できませんでした"); }
 }
 #endif

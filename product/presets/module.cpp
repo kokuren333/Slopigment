@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "product/presets/module.hpp"
+#include "product/presets/registry.hpp"
 #include "tools/assistant/json.hpp"
 #include <charconv>
 
 namespace slopigment::studio::presets {
-namespace {
-using ::assistant::Json;
-
-// The JSON reader validates UTF-8 and decodes escapes before this display check.
-bool valid_label(std::string_view name) {
-    if (name.empty() || name.size() > max_name_bytes) return false;
+// Also used for detached records, even if they did not originate in a JSON reader.
+bool valid_name(std::string_view name) {
+    if (name.empty() || name.size() > max_name_bytes || !::assistant::valid_utf8(name)) return false;
     bool visible = false;
     for (std::size_t i = 0; i < name.size();) {
         const auto lead = static_cast<unsigned char>(name[i++]);
@@ -30,6 +28,9 @@ bool valid_label(std::string_view name) {
     }
     return visible;
 }
+
+namespace {
+using ::assistant::Json;
 
 std::optional<int> number(const Json& value, int low, int high) {
     if (!value.integer()) return {};
@@ -54,21 +55,18 @@ std::optional<Brush> read_brush(const Json& value, int version) {
         const auto& width = value.at("pressure_width");
         const auto& opacity = value.at("pressure_opacity");
         if (!tip.text() || !grain || !width.boolean() || !opacity.boolean()) return {};
-        TipShape shape;
-        if (tip.str() == "round") shape = TipShape::Round;
-        else if (tip.str() == "soft") shape = TipShape::Soft;
-        else if (tip.str() == "flat") shape = TipShape::Flat;
-        else if (tip.str() == "ink") shape = TipShape::Ink;
-        else return {};
+        const auto shape = parse_shape(tip.str());
+        if (!shape) return {};
         auto deposition = Deposition::Uniform;
         if (version == 3) {
             const auto& mode = value.at("deposition");
             if (!mode.text()) return {};
-            if (mode.str() == "buildup") deposition = Deposition::Buildup;
-            else if (mode.str() != "uniform") return {};
+            const auto value = parse_deposition(mode.str());
+            if (!value) return {};
+            deposition = *value;
             if (wet.flag() && deposition == Deposition::Buildup) return {};
         }
-        brush.expression = Expression{shape, *grain, width.flag(), opacity.flag(), deposition};
+        brush.expression = Expression{*shape, *grain, width.flag(), opacity.flag(), deposition};
     }
     return brush;
 }
@@ -93,7 +91,7 @@ std::optional<Preset> parse(std::string_view input) {
         const auto version = number(root.at("version"), 1, 3);
         if (!version) return {};
         const auto& name = root.at("name");
-        if (!name.text() || !valid_label(name.str())) return {};
+        if (!name.text() || !valid_name(name.str())) return {};
         const auto* brush = root.find("brush");
         const auto* colors = root.find("colors");
         if ((!brush && !colors) || root.obj().size() != (brush && colors ? 4u : 3u)) return {};

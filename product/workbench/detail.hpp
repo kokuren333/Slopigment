@@ -184,6 +184,7 @@ struct Workspace::Impl {
     TipShape shape{TipShape::Round};
     std::uint8_t grain{};
     Deposition deposition{Deposition::Uniform};
+    int spacing{};
     Brush tip{};
     WidthDynamics width_response{};
     Text status, note;

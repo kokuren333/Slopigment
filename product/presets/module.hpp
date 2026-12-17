@@ -24,7 +24,7 @@ struct Expression {
 struct Brush {
     int radius_px, stabilization, pickup, deposit;
     bool wet;
-    std::optional<Expression> expression{}; // Absent only in v1; retain the user's pressure settings.
+    std::optional<Expression> expression{}; // Absent only in raw v1; the registry supplies canonical defaults.
 };
 
 struct Preset {
@@ -35,4 +35,5 @@ struct Preset {
 
 // A complete, detached v1–v3 candidate or nothing. No I/O or changes to active tools.
 [[nodiscard]] std::optional<Preset> parse(std::string_view input);
+[[nodiscard]] bool valid_name(std::string_view name);
 } // namespace slopigment::studio::presets

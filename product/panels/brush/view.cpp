@@ -169,11 +169,26 @@ struct Painter {
         dot({line.x + length - radius, wb::mid_y(line) - radius, radius * 2, radius * 2},
             radius * 2, !enabled ? c.dim : held == id(action) ? c.focus : c.ink);
     }
-    void button(Rect box, Action a, const Text& name, bool on, bool available = true) {
-        hit(a, box, name, on);
+    Text fit_label(const Text& name, Rect box, int dip) const {
+        // File labels are validated UTF-8. Trim only at code-point boundaries
+        // and leave room for the ellipsis; the action exposes the full label.
+        const auto budget = std::int64_t(std::max(0, box.width - scale(3))) * 10 / scale(dip);
+        int width{};
+        std::size_t fit{};
+        for (std::size_t at=0; at<name.size();) {
+            const auto first = name[at++];
+            while (at < name.size() && (name[at] & 0xc0) == 0x80) ++at;
+            width += first >= 128 ? 10 : 7;
+            if (width + 10 <= budget) fit = at;
+        }
+        return width <= budget ? name : name.substr(0,fit) + u8"…";
+    }
+    void button(Rect box, Action a, const Text& name, bool on, bool available = true,
+                const Text& accessible = {}) {
+        hit(a, box, accessible.empty() ? name : accessible, on);
         if (!available) out.controls.back().hit.enabled = false;
         choice(a, box, on);
-        text(box, name, !enabled || !available ? c.dim : on ? c.accent : c.ink, 12);
+        text(box, fit_label(name,box,12), !enabled || !available ? c.dim : on ? c.accent : c.ink, 12);
     }
     void wet(Rect row, bool on, bool available = true) {
         hit(Action::Wet, row, !available ? u8"ウェット混色は塗り重ね「均一」で選べます" :
@@ -202,7 +217,7 @@ void studio(Painter& p, const Tools& t, Preview preview, const surface::List* ru
     const int height = std::min(box.height, p.scale(600));
     int cursor = 0;
     const auto row = [&](int units) {
-        constexpr int total = 362;
+        constexpr int total = 384;
         const int top = wb::mul(height, cursor, total);
         cursor += units;
         return Rect{box.x + inset, box.y + top, box.width - 2 * inset,
@@ -218,10 +233,13 @@ void studio(Painter& p, const Tools& t, Preview preview, const surface::List* ru
     const int right = p.scale(narrow ? 44 : 58);
     const auto size = t.radius_px > 0 && t.radius_px <= Canvas::max_radius ?
                       number(t.radius_px * 2) + u8"px" : Text(u8"—");
-    p.text(side(r, 0, r.width - 2 * right), u8"太さ " + size,
+    const auto heading = side(r, 0, r.width - right);
+    const auto& records = t.pens.registry.custom();
+    const auto active_name = t.pens.active < file_slot ? Text(pen_names[t.pens.active]) :
+                             t.pens.active-file_slot < records.size() ?
+                             gui::utf8(records[t.pens.active-file_slot].label) : Text{};
+    p.text(heading, p.fit_label(u8"太さ " + size + u8"　" + active_name, heading,12),
            c.ink, 12, wb::Align::Start);
-    p.button(side(r, r.width - 2 * right, right), Action::Imported, u8"読込",
-             t.pens.active == file_slot, t.pens.original.has_value());
     p.button(side(r, r.width - right, right), Action::ResetPen, u8"初期化", false);
     row(2);
     for (int band = 0; band < 2; ++band) {
@@ -234,6 +252,17 @@ void studio(Painter& p, const Tools& t, Preview preview, const surface::List* ru
             p.button(cell(r, i, 3), action, name, t.pens.active == slot);
         }
     }
+    r = row(22);
+    p.draw(r,c.head);
+    const auto n = records.size();
+    const auto* candidate = t.pens.candidate();
+    const int step = p.scale(narrow ? 23 : 30);
+    p.button(side(r,0,step), Action::LibraryPrevious, u8"‹", false, n > 1, u8"前の登録ブラシを表示");
+    const auto candidate_label = candidate ? number(t.pens.browse+1) + u8"/" + number(n) + u8" " +
+                                     gui::utf8(candidate->label) : Text(u8"登録ブラシなし");
+    p.button(side(r,step,r.width-2*step), Action::Imported, candidate_label,
+             candidate && candidate->id == t.pens.active_id(), candidate != nullptr);
+    p.button(side(r,r.width-step,step), Action::LibraryNext, u8"›", false, n > 1, u8"次の登録ブラシを表示");
     r = row(18);
     const int split = p.scale(54);
     p.text(side(r, 0, split), u8"筆跡見本", c.ink, 12, wb::Align::Start);

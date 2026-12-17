@@ -16,7 +16,7 @@ configure_file(catalogue.cpp.in catalogue.cpp @ONLY)
 
 add_library(panel_brush STATIC panel.cpp view.cpp sample.cpp "${CMAKE_CURRENT_BINARY_DIR}/catalogue.cpp")
 target_compile_features(panel_brush PUBLIC cxx_std_20)
-target_link_libraries(panel_brush PUBLIC product_workbench studio_brush studio_wetbrush studio_color)
+target_link_libraries(panel_brush PUBLIC product_workbench studio_brush studio_wetbrush studio_color PRIVATE product_presets)
 if(NOT MSVC)
     target_compile_options(panel_brush PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
 endif()

@@ -186,20 +186,21 @@ void preset_import() {
     CHECK(settings.shape == TipShape::Soft && settings.radius_px == 2 && app.diameter() == 4);
     CHECK(settings.pressure_width && !settings.pressure_opacity);
     click(app,control(app,"brush.pen.imported"));
-    CHECK(settings.pens.active == dock::brush_panel::file_slot && settings.pens.original == settings.pen());
+    CHECK(settings.pens.active >= dock::brush_panel::file_slot && settings.pens.original() == settings.pen());
     const auto first_tip = settings.pen();
     CHECK(app.diameter() == 16 && !settings.wet && settings.shape == TipShape::Flat && settings.grain == 35);
     CHECK(app.workbench()->pressure_width_enabled() && !app.workbench()->pressure_enabled());
     load(malformed);
-    CHECK(settings.pens.original == first_tip && settings.pen() == first_tip);
+    CHECK(settings.pens.original() == first_tip && settings.pen() == first_tip);
     CHECK(settings.palette == palette && settings.shape == TipShape::Flat && settings.grain == 35);
     CHECK(app.diameter() == 16 && settings.pressure_width && !settings.pressure_opacity);
-    load(good); // Legacy brush: reset the tip, but retain the user's pressure controls.
+    // Legacy bytes have canonical pressure settings on every entry point.
+    load(good);
     CHECK(settings.shape == TipShape::Round && settings.grain == 0);
-    CHECK(app.workbench()->pressure_width_enabled() && !app.workbench()->pressure_enabled());
+    CHECK(!app.workbench()->pressure_width_enabled() && app.workbench()->pressure_enabled());
     load(tip);
     load(colors);
-    CHECK(settings.pens.active == dock::brush_panel::file_slot && settings.pens.original == first_tip);
+    CHECK(settings.pens.active >= dock::brush_panel::file_slot && settings.pens.original() == first_tip);
     CHECK(settings.pen() == first_tip);
     CHECK(settings.palette && *settings.palette == std::vector<std::uint32_t>{0xFE5678});
     CHECK(settings.foreground == current && settings.shape == TipShape::Flat && settings.grain == 35);
@@ -207,11 +208,11 @@ void preset_import() {
 
     load(layer);
     CHECK(settings.deposition == Deposition::Buildup && !settings.wet && settings.radius_px == 6);
-    CHECK(settings.pens.original == settings.pen());
+    CHECK(settings.pens.original() == settings.pen());
     const auto colors_before = settings.palette;
     load(conflict);
     CHECK(settings.deposition == Deposition::Buildup && !settings.wet && settings.radius_px == 6);
-    CHECK(settings.palette == colors_before && settings.pens.original == settings.pen());
+    CHECK(settings.palette == colors_before && settings.pens.original() == settings.pen());
     load(colors);
     CHECK(settings.deposition == Deposition::Buildup && settings.foreground == current);
     load(tip);
@@ -228,6 +229,85 @@ void preset_import() {
     CHECK(layer_pixel(doc,original.layer,at.x,at.y+5) == Rgba16{});
     app.key({Key::Z,true});
     CHECK(!doc.undo_depth() && layer_pixel(doc,original.layer,at.x+5,at.y) == Rgba16{});
+}
+
+void preset_catalog() {
+    using presets::custom_limit;
+    gui::Services services;
+    const auto path = [&](std::size_t i) { return gui::Path{gui::utf8("pen" + std::to_string(i) + ".slpreset")}; };
+    services.files.read = [&](const gui::Path& file, std::size_t limit) {
+        CHECK(limit == presets::max_bytes);
+        for (std::size_t i=0; i<=custom_limit+1; ++i) {
+            if (file != path(i)) continue;
+            const auto radius = i == custom_limit+1 ? 2 : i+2; // Last file duplicates pen0.
+            auto raw = std::string(R"({"version":3,"name":"Synthetic pen )") + std::to_string(i) +
+                       R"(","brush":{"radius_px":)" + std::to_string(radius) + R"(,"stabilization":0,
+                         "pickup":0,"deposit":65535,"wet":false,"shape":"round","grain":0,
+                         "pressure_width":false,"pressure_opacity":true,"deposition":"uniform"})";
+            if (i >= custom_limit) raw += R"(,"colors":["#234567"])";
+            raw += "}";
+            return projectui::Buffer(raw.begin(),raw.end());
+        }
+        throw std::runtime_error("unknown fixture");
+    };
+    App app(services);
+    app.resize({970,620,96});
+    const auto& doc = app.session().document();
+    const auto base = doc.target();
+    const auto& tools = app.dock()->tools();
+    const auto open = [&](std::size_t i) {
+        click(app,gui::FileMenu);
+        click(app,gui::OpenFile);
+        CHECK(app.picker() == gui::Format::Open);
+        app.picked(path(i));
+        const auto end = std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while (app.reading() && std::chrono::steady_clock::now() < end) {
+            app.poll();
+            std::this_thread::yield();
+        }
+        CHECK(!app.reading() && !app.unsaved() && doc.target() == base && !doc.undo_depth());
+    };
+    const auto tap = [&](std::string_view op) {
+        (void)app.paint();
+        click(app,control(app,op));
+    };
+    open(0);
+    const std::string first(tools.pens.active_id());
+    CHECK(first.starts_with("user-v1-") && tools.radius_px == 2);
+    tap("brush.shape.soft"); // An edit does not change the registration ID.
+    CHECK(tools.shape == TipShape::Soft && tools.pens.active_id() == first);
+    for (std::size_t i=1; i<custom_limit; ++i) open(i);
+    auto state = inspect(app);
+    const auto catalog = state.at("brush_catalog").list();
+    CHECK(state.at("brush_capacity").as_int() == int(custom_limit));
+    CHECK(catalog.size() == presets::stock.size()+custom_limit);
+    CHECK(catalog.front().at("id").str() == "standard" && catalog.front().at("stock").flag());
+    CHECK(catalog.at(presets::stock.size()).at("id").str() == first);
+    CHECK(catalog.back().at("selected").flag() && !catalog.back().at("stock").flag());
+    const auto last = state.at("tools").at("pen_id").str();
+    CHECK(last != first && tools.pens.active_id() == last);
+    tap("brush.library.next"); // Browse wraps; no application until middle click.
+    CHECK(tools.pens.active_id() == last && inspect(app).at("brush_candidate").str() == first);
+    tap("brush.library.previous");
+    CHECK(inspect(app).at("brush_candidate").str() == last);
+    tap("brush.library.next");
+    tap("brush.pen.imported");
+    CHECK(tools.pens.active_id() == first && tools.shape == TipShape::Soft && tools.radius_px == 2);
+    tap("brush.pen.flat");
+    CHECK(tools.pens.active_id() == "flat");
+    open(custom_limit); // New entry + palette is a single rejected transaction at capacity.
+    CHECK(tools.pens.active_id() == "flat" && !tools.palette);
+    CHECK(contains(app.paint(true),u8"登録できるブラシは12本"));
+    open(custom_limit+1); // Canonical duplicate is selectable at capacity without replacing its label.
+    CHECK(tools.pens.active_id() == first && tools.shape == TipShape::Soft);
+    CHECK(tools.palette && *tools.palette == std::vector<std::uint32_t>{0x234567});
+    state = inspect(app);
+    CHECK(state.at("brush_catalog").list().size() == catalog.size());
+    CHECK(state.at("brush_catalog").list().at(presets::stock.size()).at("label").str() == "Synthetic pen 0");
+    click(app,dock::tab(dock::Kind::Brush));
+    tap("brush.pen.reset");
+    CHECK(tools.pens.active_id() == first && tools.shape == TipShape::Round && tools.radius_px == 2);
+    CHECK(doc.target() == base && !app.unsaved() && !doc.undo_depth());
 }
 
 void studio_color() {
@@ -520,6 +600,7 @@ void typed_parity() {
 int main() {
     try {
         slopigment::studio::livepaint_test::preset_import();
+        slopigment::studio::livepaint_test::preset_catalog();
         slopigment::studio::livepaint_test::studio_color();
         slopigment::studio::livepaint_test::studio_pressure_width();
         slopigment::studio::livepaint_test::closed_dock();

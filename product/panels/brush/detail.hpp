@@ -30,10 +30,8 @@ inline int& level(Action a, Tools& tools, Preview& preview) {
     if (a == Action::Deposit) return tools.deposit;
     return preview.pressure;
 }
-inline constexpr std::array<gui::View, 7> pen_names{
-    u8"標準", u8"Gペン", u8"丸ペン", u8"鉛筆", u8"エアブラシ", u8"平筆", u8"読込"
-};
-static_assert(pen_names.size() == file_slot + 1);
+inline constexpr auto& pen_names = presets::stock_labels;
+static_assert(pen_names.size() == file_slot);
 static_assert(surface::Id(Action::Imported) - surface::Id(Action::Standard) == file_slot);
 [[nodiscard]] Verdict check(const Context&, Target expected, Origin);
 [[nodiscard]] const Operation& operation(Action);

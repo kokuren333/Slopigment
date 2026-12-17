@@ -1,54 +1,63 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
-#include "stroke.hpp"
-#include <array>
-#include <cstddef>
-#include <optional>
+#include "product/presets/registry.hpp"
 
 namespace slopigment::studio::dockui::brush_panel {
-// Only brush properties travel with a pen. The document, ink color, palette,
-// global density, eraser and pressure calibration are never part of a slot.
-struct PenSettings {
-    int radius_px, stabilization, pickup, deposit;
-    bool wet, pressure_width, pressure_opacity;
-    TipShape shape;
-    int grain;
-    Deposition deposition{Deposition::Uniform};
-    bool operator==(const PenSettings&) const = default;
-};
-
-inline constexpr std::array<PenSettings, 6> stock{{
-    { 6,  0, 0, 65535, false, false, true,  TipShape::Round,  0}, // original
-    { 6, 18, 0, 65535, false, true,  true,  TipShape::Ink,    0}, // flexible ink
-    { 2, 12, 0, 65535, false, true,  true,  TipShape::Ink,    0}, // fine ink
-    { 4,  0, 0, 65535, false, false, true,  TipShape::Round, 85}, // pencil
-    {18,  0, 0, 65535, false, false, true,  TipShape::Soft,   0}, // airbrush
-    {12,  0, 0, 65535, false, false, true,  TipShape::Flat,   0}  // flat nib
-}};
+using presets::PenSettings;
+using presets::stock;
 inline constexpr auto file_slot = stock.size();
 
-// Session-local working copies. Save the active values only at a switch:
-// edits made outside this panel (including pinned controls) follow the pen.
+// Session-local working copies. IDs identify immutable originals. An edit
+// neither changes that ID nor modifies the imported file or another pen.
 struct PenBank {
-    std::size_t active{};
+    std::size_t active{}, browse{};
+    presets::PenRegistry registry;
     std::array<PenSettings, stock.size()> edited = stock;
-    std::optional<PenSettings> loaded, original;
+    std::array<std::optional<PenSettings>, presets::custom_limit> custom_edits{};
 
-    void remember(PenSettings value) {
-        if (active < edited.size()) edited[active] = value;
-        else loaded = value;
+    [[nodiscard]] const presets::Record* candidate() const {
+        const auto& records = registry.custom();
+        return browse < records.size() ? &records[browse] : nullptr;
     }
-    void load(PenSettings before, PenSettings next) {
-        remember(before);
-        active = file_slot;
-        original = loaded = next;
+
+    [[nodiscard]] std::string_view active_id() const {
+        if (active < stock.size()) return presets::stock_ids[active];
+        const auto& records = registry.custom();
+        return active-file_slot < records.size() ? std::string_view(records[active-file_slot].id) :
+                                                  std::string_view{};
     }
+
+    [[nodiscard]] std::optional<PenSettings> original() const {
+        if (active < stock.size()) return stock[active];
+        const auto& records = registry.custom();
+        if (active-file_slot >= records.size()) return {};
+        return records[active-file_slot].settings;
+    }
+
+    [[nodiscard]] bool scroll(bool forward) {
+        const auto n = registry.custom().size();
+        if (n < 2) return false;
+        browse = (browse + (forward ? 1 : n-1)) % n;
+        return true;
+    }
+
     [[nodiscard]] std::optional<PenSettings> choose(std::size_t index, PenSettings before, bool reset) {
-        if (index > file_slot || (index == file_slot && !original)) return {};
-        remember(before);
+        const auto& records = registry.custom();
+        if (index >= file_slot + records.size()) return {};
+        if (active < stock.size()) edited[active] = before;
+        else if (active-file_slot < records.size()) custom_edits[active-file_slot] = before;
         active = index;
-        if (index == file_slot) return reset ? original : loaded;
-        return reset ? stock[index] : edited[index];
+        if (index < stock.size()) return reset ? stock[index] : edited[index];
+        browse = index - file_slot;
+        const auto& factory = records[browse].settings;
+        return reset ? factory : custom_edits[browse].value_or(factory);
+    }
+
+    [[nodiscard]] std::optional<PenSettings> choose(std::string_view id, PenSettings before) {
+        const auto& records = registry.custom();
+        for (std::size_t i=0; i<records.size(); ++i)
+            if (records[i].id == id) return choose(file_slot+i, before, false);
+        return {};
     }
 };
 } // namespace slopigment::studio::dockui::brush_panel

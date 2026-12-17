@@ -90,7 +90,8 @@ void pens() {
         std::vector<surface::Rect> bounds;
         std::set<std::string> names;
         for (const auto& item : app.dock()->items()) if (item.local) {
-            CHECK(item.action.enabled == (item.operation != "brush.pen.imported"));
+            CHECK(item.action.enabled == (item.operation != "brush.pen.imported" &&
+                  item.operation != "brush.library.previous" && item.operation != "brush.library.next"));
             CHECK(wb::tests::inside(body,item.action.bounds));
             for (auto other : bounds) CHECK(wb::tests::separate(item.action.bounds,other));
             CHECK(names.insert(item.operation).second);

@@ -91,8 +91,10 @@ bool studio_line(StrokeSample& out, const Tools& tools, Preview preview, const P
                  Rgba16 matte, Rgba16 stripe) {
     if (tools.grain < 0 || tools.grain > 100 || !valid_stabilization(tools.stabilization) ||
         preview.density < 1 || preview.density > 100) return false;
-    if (tools.wet && tools.deposition == Deposition::Buildup) return false;
-    const Brush tip{tools.radius_px, 0, false, tools.shape, std::uint8_t(tools.grain), tools.deposition};
+    if (tools.spacing_px < 0 || tools.spacing_px > tools.radius_px ||
+        (tools.wet && tools.deposition == Deposition::Buildup)) return false;
+    const Brush tip{tools.radius_px, tools.spacing_px, false, tools.shape,
+                    std::uint8_t(tools.grain), tools.deposition};
     if (!tip.valid_tip()) return false;
     const WidthDynamics dynamics{tools.pressure_width && preview.profile != Action::Opacity,
                                  tools.pressure_opacity,
