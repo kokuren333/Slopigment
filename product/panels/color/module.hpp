@@ -12,6 +12,7 @@ namespace slopigment::studio::dockui::picker {
 // Stable local control IDs. The current swatch is a readout.
 enum Id : surface::Id { Plane = 1, HueStrip = 2, AlphaStrip = 3, Previous = 4,
                         SaturationTrack = 5, ValueTrack = 6 };
+inline constexpr surface::Id FirstPreset = ValueTrack + 1;
 
 struct Hsv {
     int h{}, s{}, v{}; // tenths of a degree (0..3600), tenths of a percent (0..1000)
@@ -70,13 +71,16 @@ private:
     State state_{};
     bool initialized_{};
     std::optional<Drag> drag_;
-    std::array<surface::Rect, ValueTrack + 1> hits_{};
+    std::array<surface::Rect, FirstPreset + palette_limit> hits_{};
+    decltype(Tools::palette) displayed_palette_;
     Target displayed_{};
     surface::Rect client_{};
     int dpi_{};
 
     void sync(color::Rgba16);
     Result commit(Tools&, const Command&);
+    Result select_preset(Tools&, surface::Id);
+    Result apply(Tools&, const Swatch&, bool swap);
 };
 
 } // namespace slopigment::studio::dockui::picker

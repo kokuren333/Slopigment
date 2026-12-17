@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 #include "product/gui/action_contract.hpp"
+#include "product/presets/module.hpp"
 #include "product/shared/surface.hpp"
 #include "product/projectui/files.hpp"
 #include "product/aiworkspace/panel.hpp"
@@ -215,7 +216,7 @@ public:
     std::optional<Format> picker() const { return picker_; }
     void picked(Path); // empty means cancel
     bool saving() const { return write_.valid(); }
-    bool reading() const { return read_.valid() || load_.valid(); }
+    bool reading() const { return read_.valid() || load_.valid() || read_preset_.valid(); }
     const Opened* opened() const { return opened_.get(); }
     // True while another nonblocking service turn is needed. A hidden or
     // minimized window must not serve its last visible canvas over IPC.
@@ -334,6 +335,7 @@ private:
     projectui::Version expected_;
     std::future<bool> write_;
     std::future<std::shared_ptr<const Opened>> read_;
+    std::future<std::optional<presets::Preset>> read_preset_;
     std::shared_ptr<const Opened> opened_;
     std::stop_source read_stop_;
     Bitmap inspection_;
@@ -416,6 +418,7 @@ private:
     void save_failed(View);
     void poll_save();
     void poll_open();
+    void poll_preset();
     bool can_apply_ink() const;
     void apply_ink();
     void rebuild_inspection();

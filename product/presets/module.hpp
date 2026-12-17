@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace slopigment::studio::presets {
+inline constexpr std::size_t max_bytes = 16 * 1024;
+inline constexpr std::size_t max_name_bytes = 128;
+inline constexpr std::size_t max_colors = 24;
+
+struct Brush {
+    int radius_px, stabilization, pickup, deposit;
+    bool wet;
+};
+
+struct Preset {
+    std::string name; // Display label only, never a file name.
+    std::optional<Brush> brush;
+    std::vector<std::array<std::uint8_t, 3>> colors; // Ordered sRGB8, no alpha.
+};
+
+// A complete, detached v1 candidate or nothing. No I/O or changes to active tools.
+[[nodiscard]] std::optional<Preset> parse(std::string_view input);
+} // namespace slopigment::studio::presets

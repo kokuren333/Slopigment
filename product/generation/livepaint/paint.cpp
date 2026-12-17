@@ -46,6 +46,19 @@ Verdict Workspace::select_paint(Target expected, const dockui::Tools& tools) {
     return impl_->services.brush.select(tools);
 }
 
+Verdict Workspace::select_brush_preset(Target expected, const dockui::Tools& tools) {
+    if (tools.radius_px < 1 || tools.radius_px > 32) return Verdict::Invalid;
+    const auto status = select_paint(expected, tools);
+    if (status != Verdict::Ready) return status;
+    auto& ui = *impl_;
+    const int diameter = tools.radius_px * 2;
+    if (ui.size != diameter) {
+        ui.size = diameter;
+        ui.rebuild();
+    }
+    return Verdict::Ready;
+}
+
 bool Workspace::has_paint_settings() const {
     return impl_->services.brush.selected();
 }

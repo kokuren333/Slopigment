@@ -95,6 +95,36 @@ void Host::refresh() {
     }
 }
 
+Verdict Host::import_preset(Target expected, Tools next, bool apply_brush, bool load_colors) {
+    if (busy()) return Verdict::Busy;
+    if (context().target != expected) return Verdict::Stale;
+    if ((!apply_brush && !load_colors) ||
+        (apply_brush && !catalog_[Kind::Brush]) ||
+        (load_colors && (!catalog_[Kind::Color] || !next.palette || next.palette->empty() ||
+                         next.palette->size() > palette_limit ||
+                         std::ranges::any_of(*next.palette,[](auto rgb) { return rgb > 0xffffffu; }))))
+        return Verdict::Invalid;
+    auto accepted = tools_;
+    if (apply_brush) {
+        accepted.radius_px = next.radius_px;
+        accepted.stabilization = next.stabilization;
+        accepted.pickup = next.pickup;
+        accepted.deposit = next.deposit;
+        accepted.wet = next.wet;
+        const auto status = workspace_.select_brush_preset(expected, accepted);
+        if (status != Verdict::Ready) return status;
+    }
+    if (load_colors) accepted.palette = std::move(next.palette);
+    tools_ = std::move(accepted);
+    sync_tools();
+    auto showing = state_;
+    showing.open = true;
+    showing.active = load_colors ? Kind::Color : Kind::Brush;
+    const auto result = arrange(showing);
+    if (!result.changed) rebuild();
+    return result.verdict;
+}
+
 void Host::apply_radius() {
     // The six commands work even with a folded inspector. The public Size
     // control additionally accepts every even diameter on its visible track.

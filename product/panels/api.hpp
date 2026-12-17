@@ -2,6 +2,8 @@
 #pragma once
 #include "product/workbench/module.hpp"
 #include "modules/color/module.hpp"
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -12,12 +14,15 @@ struct Context {
     Target target;
     bool busy{};
 };
+inline constexpr std::size_t palette_limit = 24;
 struct Tools {
     color::Rgba16 foreground{0,0,0,65535};
     int radius_px{4};
     int pickup{0}, deposit{65535}; // 0..65535
     bool wet{}, lasso{};
     int stabilization{}; // 0..100, shared by the brush and eraser. Zero is unfiltered.
+    // Local Studio presets only. The immutable 0xRRGGBB list is not document data.
+    std::shared_ptr<const std::vector<std::uint32_t>> palette{};
 };
 struct Control {
     surface::Action hit;

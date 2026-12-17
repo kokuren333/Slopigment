@@ -9,7 +9,9 @@
 #include "product/panels/host/host.hpp"
 #include "test_support.hpp"
 #include "tools/assistant/json.hpp"
+#include <chrono>
 #include <iostream>
+#include <thread>
 #include <vector>
 
 namespace slopigment::studio::livepaint_test {
@@ -77,6 +79,69 @@ unsigned screen_pixel(const gui::Frame& frame, int x, int y) {
         return image.pixels[i];
     }
     throw std::runtime_error("no paint damage at contact");
+}
+
+void preset_import() {
+    const auto good = gui::Path(u8"冬の 色.slpreset");
+    const auto bad = gui::Path(u8"旧版.slpreset");
+    const auto oversized = gui::Path(u8"大き過ぎる.slpreset");
+    const std::string valid = R"({"version":1,"name":"Winter","brush":{"radius_px":17,"stabilization":37,"pickup":18000,"deposit":32000,"wet":true},"colors":["#AA1133","#0044CC"]})";
+    const std::string invalid = R"({"version":2,"name":"Future","colors":["#FFFFFF"]})";
+    gui::Services services;
+    int reads = 0;
+    services.files.read = [&](const gui::Path& path, std::size_t limit) {
+        ++reads;
+        CHECK(limit == 16384 && (path == good || path == bad || path == oversized));
+        if (path == oversized) return projectui::Buffer(limit+1, ' ');
+        const auto& raw = path == good ? valid : invalid;
+        return projectui::Buffer(raw.begin(),raw.end());
+    };
+    App app(services);
+    CHECK(app.dock() && app.workbench());
+    const auto& doc = app.session().document();
+    const auto original = doc.target();
+    const auto open = [&] {
+        click(app,gui::FileMenu);
+        click(app,gui::OpenFile);
+        CHECK(app.picker() == gui::Format::Open);
+    };
+    open(); app.picked({});
+    CHECK(reads == 0 && !app.dock()->tools().palette);
+    const auto settle = [&] {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (app.reading() && std::chrono::steady_clock::now() < end) {
+            app.poll();
+            std::this_thread::yield();
+        }
+        CHECK(!app.reading());
+    };
+    open(); app.picked(good);
+    CHECK(app.reading());
+    app.key({Key::Escape}); // Cancel before polling, even if the worker already finished.
+    settle();
+    CHECK(!app.dock()->tools().palette && doc.target() == original);
+    const int initial_reads = reads;
+    open(); app.picked(good);
+    CHECK(app.reading());
+    settle();
+    CHECK(reads == initial_reads+1 && !app.picker() && app.dock()->state().active == dock::Kind::Color);
+    const auto& settings = app.dock()->tools();
+    CHECK(app.diameter() == 34 && app.workbench()->stabilization() == 37);
+    CHECK(settings.radius_px == 17 && settings.wet && settings.pickup == 18000 && settings.deposit == 32000);
+    CHECK(settings.foreground == black);
+    CHECK(settings.palette && *settings.palette == std::vector<std::uint32_t>{0xAA1133,0x0044CC});
+    const auto palette = settings.palette;
+    const auto color_box = control(app,"dock.color.palette.select");
+    mouse(app,A::Down,x(color_box),y(color_box));
+    mouse(app,A::Up,x(color_box),y(color_box),false);
+    CHECK(app.dock()->tools().foreground == color::from_srgb8({0xAA,0x11,0x33,255}));
+    open(); app.picked(bad);
+    settle();
+    CHECK(reads == initial_reads+2 && app.diameter() == 34 && app.dock()->tools().palette == palette);
+    open(); app.picked(oversized);
+    settle();
+    CHECK(reads == initial_reads+3 && app.diameter() == 34 && app.dock()->tools().palette == palette);
+    CHECK(doc.target() == original && !doc.undo_depth() && !app.unsaved());
 }
 
 void studio_color() {
@@ -343,6 +408,7 @@ void typed_parity() {
 
 int main() {
     try {
+        slopigment::studio::livepaint_test::preset_import();
         slopigment::studio::livepaint_test::studio_color();
         slopigment::studio::livepaint_test::closed_dock();
         slopigment::studio::livepaint_test::typed_parity();
