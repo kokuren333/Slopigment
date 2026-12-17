@@ -39,7 +39,8 @@ std::optional<int> number(const Json& value, int low, int high) {
 }
 
 std::optional<Brush> read_brush(const Json& value, int version) {
-    if (!value.object() || value.obj().size() != (version == 1 ? 5u : 9u)) return {};
+    const auto fields = version == 1 ? 5u : version == 2 ? 9u : 10u;
+    if (!value.object() || value.obj().size() != fields) return {};
     const auto radius = number(value.at("radius_px"), 1, 32);
     const auto stabilization = number(value.at("stabilization"), 0, 100);
     const auto pickup = number(value.at("pickup"), 0, 65535);
@@ -47,7 +48,7 @@ std::optional<Brush> read_brush(const Json& value, int version) {
     const auto& wet = value.at("wet");
     if (!radius || !stabilization || !pickup || !deposit || !wet.boolean()) return {};
     Brush brush{*radius, *stabilization, *pickup, *deposit, wet.flag()};
-    if (version == 2) {
+    if (version >= 2) {
         const auto& tip = value.at("shape");
         const auto grain = number(value.at("grain"), 0, 100);
         const auto& width = value.at("pressure_width");
@@ -59,7 +60,15 @@ std::optional<Brush> read_brush(const Json& value, int version) {
         else if (tip.str() == "flat") shape = TipShape::Flat;
         else if (tip.str() == "ink") shape = TipShape::Ink;
         else return {};
-        brush.expression = Expression{shape, *grain, width.flag(), opacity.flag()};
+        auto deposition = Deposition::Uniform;
+        if (version == 3) {
+            const auto& mode = value.at("deposition");
+            if (!mode.text()) return {};
+            if (mode.str() == "buildup") deposition = Deposition::Buildup;
+            else if (mode.str() != "uniform") return {};
+            if (wet.flag() && deposition == Deposition::Buildup) return {};
+        }
+        brush.expression = Expression{shape, *grain, width.flag(), opacity.flag(), deposition};
     }
     return brush;
 }
@@ -81,7 +90,7 @@ std::optional<Preset> parse(std::string_view input) {
     try {
         const auto root = ::assistant::parse(input);
         if (!root.object()) return {};
-        const auto version = number(root.at("version"), 1, 2);
+        const auto version = number(root.at("version"), 1, 3);
         if (!version) return {};
         const auto& name = root.at("name");
         if (!name.text() || !valid_label(name.str())) return {};

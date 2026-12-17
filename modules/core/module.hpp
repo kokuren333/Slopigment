@@ -164,6 +164,7 @@ private:
     struct StrokeEdit {
         Brush brush;
         WidthDynamics width;
+        std::uint16_t flow;
         std::list<Segment> segments;
         Bounds restore() noexcept;
         Bounds replay(Canvas& canvas);
@@ -210,7 +211,7 @@ private:
     [[nodiscard]] std::optional<LayerInfo> editable_layer(LayerId id) const;
     std::size_t tile_allowance(Sample from, Sample to, int radius, Bounds& extent,
                                std::size_t touched) const;
-    std::optional<Bounds> append(Sample sample); // nullopt if over budget.
+    Result append(Sample);
     Bounds cancel_contact() noexcept;
     [[nodiscard]] std::size_t free_color_tiles() const noexcept;
     Result color_ink(InkEvent, Brush, BrushPaint);

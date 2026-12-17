@@ -67,15 +67,18 @@
     {"id": "brush.shape.round", "action": "RoundTip", "args": "none", "purpose_ja": "円形の筆先を選択"},
     {"id": "brush.shape.soft", "action": "SoftTip", "args": "none", "purpose_ja": "外周をぼかした筆先を選択"},
     {"id": "brush.shape.flat", "action": "FlatTip", "args": "none", "purpose_ja": "横長の平筆を選択"},
-    {"id": "brush.shape.ink", "action": "InkTip", "args": "none", "purpose_ja": "細い入り抜きに対応するインク筆先を選択"}
+    {"id": "brush.shape.ink", "action": "InkTip", "args": "none", "purpose_ja": "細い入り抜きに対応するインク筆先を選択"},
+    {"id": "brush.deposition.uniform", "action": "Uniform", "args": "none", "purpose_ja": "一筆の重なりは最も濃い部分を採用（従来の標準）"},
+    {"id": "brush.deposition.buildup", "action": "Buildup", "args": "none", "purpose_ja": "動いた距離に応じて一筆の重なりを塗り重ねる。静止中は増えず、ウェット混色とは排他"},
+    {"id": "brush.preview.crossing", "action": "Crossing", "args": "none", "purpose_ja": "見本だけを濃度70%の一筆の交差に切り替え、塗り重ねの違いを表示"}
   ],
   "state": {
     "toolsDefaults": {"radius_px": 4, "pickup": 0, "deposit": 65535, "wet": false, "stabilization": 0},
     "previewDefaults": {"profile": "Vary", "pressure": 65535},
     "read": ["Tools", "Workspace::diameter()", "Workspace::stabilization()", "BrushPanel::preview()", "sample(tools, preview)"],
     "size": "太さは原稿px単位の公称直径。Workspaceのサイズ命令が成功するとTools.radius_pxに半分を設定",
-    "canvas": "Studio は確定した前景色、混色、拾う量、塗布量、手ぶれ補正を着筆時に反映。原稿の太さは既定で固定。編集メニューで線幅・濃度への筆圧反映を別々に選べる。見本の模擬筆圧は原稿に使わない",
-    "sample": "209×64の別紙。Studio は実原稿と同じ筆先・紙目・混色で描画。模擬筆圧と比較用の太さ固定・一定圧は見本のみ。単独パネルは旧来の見本専用ミキサーを使用",
+    "canvas": "Studio は確定した前景色、混色、拾う量、塗布量、塗り重ね、手ぶれ補正を着筆時に反映。原稿の太さは既定で固定。編集メニューで線幅・濃度への筆圧反映を別々に選べる。見本の模擬筆圧は原稿に使わない",
+    "sample": "209×64の別紙。Studio は実原稿と同じ筆先・紙目・塗り重ね・混色で描画。模擬筆圧と比較用の太さ固定・一定圧・交差は見本のみ。単独パネルは旧来の見本専用ミキサーを使用",
     "pens": "studio_operations は実原稿に接続したパネルでのみ使用。ペン選択時はブラシに切替。設定はペンごとに作業中のみ保持。前景色・パレット・原稿の全体濃度は共通",
     "history": "原稿の版とUndoは不変。元の設定値を記録し、戻すときも絶対指定する"
   },

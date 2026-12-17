@@ -86,6 +86,11 @@ Result BrushPanel::execute(Context& ctx, Tools& tools, const Command& cmd) {
         const auto pen = std::ranges::find_if(studio, matches);
         if (pen == studio.end() || !ctx.workspace.has_paint_settings()) return denied(Verdict::Invalid);
         const auto a = pen->action;
+        if (a == Action::Crossing) {
+            if (cmd.value) return denied(Verdict::Invalid);
+            const bool changed = std::exchange(preview_.profile,a) != a;
+            return {true, changed, Verdict::Ready, u8"一筆で交差する見本（濃度70%）"};
+        }
         auto next = tools;
         Text message;
         const bool choose = a >= Action::Standard && a <= Action::Imported;
@@ -105,6 +110,13 @@ Result BrushPanel::execute(Context& ctx, Tools& tools, const Command& cmd) {
             const bool width = a == Action::WidthPressure;
             (width ? next.pressure_width : next.pressure_opacity) = *cmd.value != 0;
             message = Text(width ? u8"線幅の筆圧" : u8"濃度の筆圧") + (*cmd.value ? u8" オン" : u8" オフ");
+        } else if (a == Action::Uniform || a == Action::Buildup) {
+            if (cmd.value) return denied(Verdict::Invalid);
+            if (a == Action::Buildup && tools.wet)
+                return {true, false, Verdict::Invalid, u8"蓄積はウェット混色をオフにすると選べます"};
+            next.deposition = a == Action::Buildup ? Deposition::Buildup : Deposition::Uniform;
+            message = a == Action::Buildup ? u8"塗り重ね：蓄積。一筆の重なりで濃くなります" :
+                                            u8"塗り重ね：均一";
         } else {
             if (cmd.value) return denied(Verdict::Invalid);
             next.shape = a == Action::SoftTip ? TipShape::Soft :
@@ -141,6 +153,8 @@ Result BrushPanel::execute(Context& ctx, Tools& tools, const Command& cmd) {
     if (a == Action::Wet) {
         if (!cmd.value || (*cmd.value != 0 && *cmd.value != 1)) return denied(Verdict::Invalid);
         const bool on = *cmd.value != 0;
+        if (on && tools.deposition == Deposition::Buildup)
+            return {true, false, Verdict::Invalid, u8"ウェット混色は塗り重ねを「均一」にすると選べます"};
         const bool changed = std::exchange(tools.wet, on) != on;
         if (ctx.workspace.has_paint_settings()) {
             const auto message = !on ? u8"前景色だけで描画します" :

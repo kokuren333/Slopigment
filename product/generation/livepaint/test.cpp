@@ -86,7 +86,7 @@ void preset_import() {
     const auto bad = gui::Path(u8"旧版.slpreset");
     const auto oversized = gui::Path(u8"大き過ぎる.slpreset");
     const std::string valid = R"({"version":1,"name":"Winter","brush":{"radius_px":17,"stabilization":37,"pickup":18000,"deposit":32000,"wet":true},"colors":["#AA1133","#0044CC"]})";
-    const std::string invalid = R"({"version":3,"name":"Future","colors":["#FFFFFF"]})";
+    const std::string invalid = R"({"version":4,"name":"Future","colors":["#FFFFFF"]})";
     const auto tip = gui::Path(u8"紙目 平筆.SLPRESET");
     const auto colors = gui::Path(u8"色のみ.slpreset");
     const auto malformed = gui::Path(u8"未対応の筆先.slpreset");
@@ -97,15 +97,24 @@ void preset_import() {
     const std::string invalid_tip = R"({"version":2,"name":"Bad","colors":["#ABCDEF"],"brush":{
         "radius_px":20,"stabilization":10,"pickup":0,"deposit":65535,"wet":false,
         "shape":"image","grain":20,"pressure_width":false,"pressure_opacity":true}})";
+    const auto layer = gui::Path(u8"重なり テスト.slpreset");
+    const auto conflict = gui::Path(u8"混色と蓄積.slpreset");
+    const std::string buildup = R"({"version":3,"name":"Layering","brush":{
+        "radius_px":6,"stabilization":0,"pickup":0,"deposit":65535,"wet":false,
+        "shape":"round","grain":0,"pressure_width":false,"pressure_opacity":true,"deposition":"buildup"}})";
+    const std::string bad_layering = R"({"version":3,"name":"Conflict","colors":["#000000"],"brush":{
+        "radius_px":3,"stabilization":0,"pickup":0,"deposit":65535,"wet":true,
+        "shape":"round","grain":0,"pressure_width":false,"pressure_opacity":true,"deposition":"buildup"}})";
     gui::Services services;
     int reads = 0;
     services.files.read = [&](const gui::Path& path, std::size_t limit) {
         ++reads;
         CHECK(limit == 16384 && (path == good || path == bad || path == oversized ||
-                                  path == tip || path == colors || path == malformed));
+                                  path == tip || path == colors || path == malformed || path == layer || path == conflict));
         if (path == oversized) return projectui::Buffer(limit+1, ' ');
         const auto& raw = path == good ? valid : path == tip ? expressive :
-                          path == colors ? palette_only : path == malformed ? invalid_tip : invalid;
+                          path == colors ? palette_only : path == malformed ? invalid_tip :
+                          path == layer ? buildup : path == conflict ? bad_layering : invalid;
         return projectui::Buffer(raw.begin(),raw.end());
     };
     App app(services);
@@ -195,6 +204,18 @@ void preset_import() {
     CHECK(settings.palette && *settings.palette == std::vector<std::uint32_t>{0xFE5678});
     CHECK(settings.foreground == current && settings.shape == TipShape::Flat && settings.grain == 35);
     CHECK(settings.pressure_width && !settings.pressure_opacity && app.diameter() == 16);
+
+    load(layer);
+    CHECK(settings.deposition == Deposition::Buildup && !settings.wet && settings.radius_px == 6);
+    CHECK(settings.pens.original == settings.pen());
+    const auto colors_before = settings.palette;
+    load(conflict);
+    CHECK(settings.deposition == Deposition::Buildup && !settings.wet && settings.radius_px == 6);
+    CHECK(settings.palette == colors_before && settings.pens.original == settings.pen());
+    load(colors);
+    CHECK(settings.deposition == Deposition::Buildup && settings.foreground == current);
+    load(tip);
+    CHECK(settings.deposition == Deposition::Uniform && settings.pen() == first_tip);
 
     // Use the loaded flat tip through the actual canvas, not just the preview.
     click(app,wb::Actual);

@@ -182,6 +182,98 @@ void pens() {
     throw std::runtime_error("missing pencil");
 }
 
+void buildup() {
+    constexpr std::string_view uniform = "brush.deposition.uniform", accumulate = "brush.deposition.buildup";
+    for (bool colored : {false,true}) {
+        App app;
+        app.resize({1200,780,96});
+        const auto& ui = *app.workbench();
+        const auto& doc = app.session().document();
+        const auto& tools = app.dock()->tools();
+        const auto tap = [&](std::string_view op) { (void)app.paint(); click(app,control(app,op)); };
+        const auto available = [&](std::string_view op) {
+            for (const auto& item : app.dock()->items())
+                if (item.local && item.operation == op) return item.action.enabled;
+            throw std::runtime_error("missing deposition control");
+        };
+        app.key({Key::D,true});
+        if (colored) {
+            click(app,dock::tab(dock::Kind::Color));
+            const auto sv = control(app,"dock.color.sv");
+            mouse(app,A::Down,sv.x+sv.width-1,sv.y);
+            mouse(app,A::Up,sv.x+sv.width-1,sv.y,false);
+            CHECK(tools.foreground == red);
+            click(app,dock::tab(dock::Kind::Brush));
+        }
+        click(app,wb::Actual);
+        CHECK(ui.zoom() == 1);
+        const auto rect = ui.layout().visible;
+        const int u=x(rect), v=y(rect);
+        const auto center = ui.layout().pixel_at(u,v).value();
+        const auto at = [&](int dx, int dy) { return layer_pixel(doc,1,center.x+dx,center.y+dy); };
+        const auto patch = [&] {
+            std::vector<Rgba16> out;
+            for (int j=-8; j<=8; ++j) for (int i=-32; i<=32; ++i) out.push_back(at(i,j));
+            return out;
+        };
+        const auto crossing = [&] {
+            pen(app,A::Down,u-38,v,768);
+            pen(app,A::Update,u+42,v,768);
+            // Deliver the same point repeatedly. No accumulation by holding still.
+            const auto single = at(0,0), tip = at(42,0);
+            if (tools.deposition == Deposition::Buildup) {
+                for (int i=0; i<20; ++i) pen(app,A::Update,u+42,v,i%2 ? 400 : 768);
+                CHECK(at(0,0) == single && at(42,0) == tip);
+            }
+            pen(app,A::Update,u+42,v-40,768);
+            pen(app,A::Update,u,v-40,768);
+            pen(app,A::Update,u,v+32,768);
+            return single;
+        };
+        CHECK(tools.deposition == Deposition::Uniform && !tools.wet);
+        const auto before = doc.target();
+        tap("brush.preview.crossing");
+        CHECK(contains(app.paint(true),u8"見本の濃度 70%"));
+        CHECK(doc.target() == before && !app.unsaved() && !doc.undo_depth());
+        const auto first = crossing();
+        CHECK(first.a && first == at(0,0));
+        pen(app,A::Up,u,v+32,0,11,false);
+        CHECK(doc.undo_depth() == 1);
+        app.key({Key::Z,true});
+        const auto empty = patch();
+        CHECK(std::ranges::all_of(empty,[](auto p) { return p == Rgba16{}; }));
+        tap(accumulate);
+        CHECK(inspect(app).at("tools").at("deposition").str() == "buildup");
+        CHECK(!available("brush.wet") && !tools.wet && doc.redo_depth() == 1);
+        const auto canceled = doc.target();
+        const auto pass = crossing();
+        const auto cross = at(0,0);
+        CHECK(pass.a && pass.a < cross.a && cross.a < 65535);
+        CHECK(cross.r == (colored ? cross.a : 0) && !cross.g && !cross.b);
+        app.capture_lost(11);
+        CHECK(patch() == empty && doc.target() == canceled && doc.redo_depth() == 1);
+        CHECK(crossing() == pass && at(0,0) == cross);
+        pen(app,A::Up,u,v+32,0,11,false);
+        const auto applied = patch();
+        CHECK(doc.undo_depth() == 1 && generation::has_color(doc) == colored);
+        app.key({Key::Z,true});
+        CHECK(patch() == empty);
+        tap("brush.pen.pencil");
+        CHECK(tools.deposition == Deposition::Uniform);
+        tap("brush.pen.default");
+        CHECK(tools.deposition == Deposition::Buildup && doc.redo_depth() == 1);
+        app.key({Key::Y,true});
+        CHECK(patch() == applied);
+        tap(uniform);
+        tap("brush.wet");
+        CHECK(tools.wet && !available(accumulate));
+        tap("brush.wet");
+        tap(accumulate);
+        tap("brush.pen.reset");
+        CHECK(tools.deposition == Deposition::Uniform && !tools.wet && patch() == applied);
+    }
+}
+
 void controls() {
     App app;
     const auto& doc = app.session().document();
@@ -471,6 +563,7 @@ void wet_segments() {
 int main() {
     try {
         pens();
+        buildup();
         controls();
         live_paths();
         fitted_mouse();

@@ -18,6 +18,7 @@ struct Expression {
     TipShape shape;
     int grain;
     bool pressure_width, pressure_opacity;
+    Deposition deposition{Deposition::Uniform}; // v2 keeps the legacy accumulation law.
 };
 
 struct Brush {
@@ -32,6 +33,6 @@ struct Preset {
     std::vector<std::array<std::uint8_t, 3>> colors; // Ordered sRGB8, no alpha.
 };
 
-// A complete, detached v1 or v2 candidate or nothing. No I/O or changes to active tools.
+// A complete, detached v1–v3 candidate or nothing. No I/O or changes to active tools.
 [[nodiscard]] std::optional<Preset> parse(std::string_view input);
 } // namespace slopigment::studio::presets

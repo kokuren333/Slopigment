@@ -9,6 +9,7 @@ bool valid(const dockui::Tools& tools) {
     const auto c = tools.foreground;
     return tools.radius_px > 0 && tools.radius_px <= Canvas::max_radius &&
            tools.grain >= 0 && tools.grain <= 100 && tools.shape <= TipShape::Ink &&
+           tools.deposition <= Deposition::Buildup && !(tools.wet && tools.deposition == Deposition::Buildup) &&
            dockui::brush_panel::valid_stabilization(tools.stabilization) &&
            tools.pickup >= 0 && tools.pickup <= 65535 &&
            tools.deposit >= 0 && tools.deposit <= 65535 &&
@@ -70,6 +71,7 @@ Verdict Workspace::select_brush_preset(Target expected, const dockui::Tools& too
     ui.pressure = tools.pressure_opacity;
     ui.shape = tools.shape;
     ui.grain = static_cast<std::uint8_t>(tools.grain);
+    ui.deposition = tools.deposition;
     ui.preview.reset();
     ui.rebuild();
     return Verdict::Ready;

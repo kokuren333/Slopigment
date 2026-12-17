@@ -9,9 +9,9 @@ M1 で、共通 GUI の Studio・単体画面と SLPJ 対応のオフライン�
 
 [接続中の F8 作画](../../CREATIVE.ja.md) で 10 件を画面専用として追加しました。4 つの作画方法、原稿全体の指定、可視層の合成を添付する選択、参考画像の追加と 3 枠それぞれの削除です。既存の 244 件の内訳と新規分を独立に検査します。作画の許可・送信・採用を助手に委任する経路はありません。
 
-実原稿の **編集 → 筆圧で線幅を変える**（BR-01a）は初期値オフ。濃度の筆圧反映とは独立して、ブラシと消しゴムに適用します。助手の筆跡は固定幅です。既存の GUI 254 件と、この 1 件の未接続を分けて検査します。
+実原稿の **編集 → 筆圧で線幅を変える**（BR-01a）は初期値オフ。濃度の筆圧反映とは独立して、ブラシと消しゴムに適用します。単体助手の可変幅は `brush.profile` から選べますが、Studio の編集メニューを遠隔操作するものではありません。既存の GUI 254 件と、この 1 件の未接続を分けて検査します。
 
-筆先の形（`Brush.shape`）と紙目の強さ（`Brush.grain`）は単体 CLI・MCP の `brush.profile` に接続しています。Studio の制作パネルには [別の操作定義](../../product/panels/brush/operations.json) があり、`brush.profile` は画面や共有原稿を変更しません。
+筆先の形（`Brush.shape`）と紙目の強さ（`Brush.grain`）は単体 CLI・MCP の `brush.profile` に接続しています。付着方式（`Brush.deposition`）は Studio の制作パネル専用で、単体 CLI・MCP は従来の均一のみです。Studio の制作パネルには [別の操作定義](../../product/panels/brush/operations.json) があり、`brush.profile` は画面や共有原稿を変更しません。
 
 ## 分母と照合
 
@@ -27,12 +27,12 @@ M1 で、共通 GUI の Studio・単体画面と SLPJ 対応のオフライン�
 | `packet` | 20 | 19 | 1 | 0 | PointerInput 10、PacketStamp 3、InkEvent 3、Sample 4 |
 | `value` | 13 | 10 | 1 | 2 | Source、Action、Event の列挙値 |
 | `native` | 7 | 0 | 5 | 2 | Win32 のペン情報で読み出すメンバー |
-| `settings` | 16 | 11 | 5 | 0 | Brush、TrialDevice、PressureCurve、Target、SessionOptions |
+| `settings` | 17 | 11 | 5 | 1 | Brush、TrialDevice、PressureCurve、Target、SessionOptions |
 | `host` | 15 | 5 | 0 | 10 | desktop の Action。結果コードも残す |
 | `session` | 31 | 22 | 5 | 4 | Session のコンストラクタと公開メソッド |
 | `requested_input` | 10 | 0 | 1 | 9 | 要求文書から別途抽出した入力 |
 | `requested_operation` | 11 | 0 | 2 | 9 | 保存・再読込のメモリ操作を含む制作機能 |
-| `all` | 378 | 138 | 59 | 181 | 由来の異なる項目の合計 |
+| `all` | 379 | 138 | 59 | 182 | 由来の異なる項目の合計 |
 
 ### GUI の内訳
 

@@ -200,7 +200,8 @@ Result Workspace::Impl::pointer(Packet p) {
                     note.clear();
                     filter=input::InputFilter(services.curve);
                     const bool eraser=ws.tool()==C::Eraser;
-                    tip={size/2,0,eraser,eraser ? TipShape::Round : shape,eraser ? std::uint8_t{} : grain};
+                    tip={size/2,0,eraser,eraser ? TipShape::Round : shape,
+                         eraser ? std::uint8_t{} : grain, eraser ? Deposition::Uniform : deposition};
                     width_response={pressure_width,pressure,static_cast<std::uint8_t>(eraser ? 100 : density)};
 #ifdef SLOPIGMENT_LIVEPAINT
                     services.brush.track(doc.target());

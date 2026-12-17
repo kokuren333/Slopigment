@@ -73,10 +73,11 @@ int WidthDynamics::spacing(Brush brush) const {
     return brush.spacing ? brush.spacing : std::max(1, brush.radius / 4);
 }
 
-Stroke::Stroke(Canvas& canvas, Brush brush, WidthDynamics width)
+Stroke::Stroke(Canvas& canvas, Brush brush, WidthDynamics width, std::uint16_t flow)
     : canvas_(canvas), erase_(brush.eraser), shape_(erase_ ? TipShape::Round : brush.shape),
-      grain_(erase_ ? 0 : brush.grain), width_(width), radius_(brush.radius) {
-    if (!brush.valid_tip()) throw std::invalid_argument("invalid tip shape or grain");
+      grain_(erase_ ? 0 : brush.grain), buildup_(brush.builds_up()), flow_(flow),
+      width_(width), radius_(brush.radius) {
+    if (!brush.valid_tip()) throw std::invalid_argument("invalid tip shape, grain or deposition");
     if (radius_ < 1 || radius_ > Canvas::max_radius)
         throw std::invalid_argument("radius must be in 1..1024");
     if (brush.spacing < 0 || brush.spacing > radius_)
@@ -92,13 +93,17 @@ Bounds Stroke::append(Sample s) {
         return {};
     }
 
+    if (buildup_ && !flow_) return {};
     Bounds changed;
-    if (active()) {
+    const bool running = active();
+    if (running) {
         const auto from = previous_;
         if (s.x == from.x && s.y == from.y && s.pressure == from.pressure) return {};
         const auto distance = length(from, s);
-        // A grid point exactly on the sample is drawn once, as the tip below.
-        for (; next_ < distance; next_ += step_) {
+        // Buildup deposits only on the path grid: extra pointer events
+        // and stationary pressure changes cannot darken the contact. In
+        // Uniform mode each input position is still shown immediately.
+        for (; next_ < distance || (buildup_ && next_ == distance); next_ += step_) {
             const int x = interpolate(from.x * pixel, s.x * pixel, next_, distance);
             const int y = interpolate(from.y * pixel, s.y * pixel, next_, distance);
             const int p = interpolate(from.pressure, s.pressure, next_, distance);
@@ -107,8 +112,7 @@ Bounds Stroke::append(Sample s) {
         next_ -= distance;
         if (!next_) next_ = step_;
     }
-    // Show every real contact immediately, including short moves and turns.
-    changed.include(stamp(s.x * pixel, s.y * pixel, s.pressure));
+    if (!running || !buildup_) changed.include(stamp(s.x * pixel, s.y * pixel, s.pressure));
     previous_ = s;
     damage_.include(changed);
     return changed;
@@ -153,13 +157,15 @@ Stroke::Edit& Stroke::edit(int id) {
     return tile;
 }
 
-void Stroke::Edit::paint(std::size_t offset, std::size_t count, std::uint16_t alpha) {
-    // Source-over is monotone. Taking the max against the original alpha
-    // avoids accumulating opacity on slow or repeated samples.
+void Stroke::Edit::paint(std::size_t offset, std::size_t count, std::uint16_t alpha, bool buildup) {
     auto* dst = live->data() + offset;
     if (alpha == 65535) {
         std::fill_n(dst, count, alpha);
+    } else if (buildup) {
+        for (std::size_t i = 0; i < count; ++i)
+            dst[i] = Canvas::over(dst[i], alpha);
     } else if (before) {
+        // Uniform is the strongest dab against the original alpha.
         const auto* base = before->data() + offset;
         for (std::size_t i = 0; i < count; ++i)
             dst[i] = std::max(dst[i], Canvas::over(base[i], alpha));
@@ -185,6 +191,15 @@ Bounds Stroke::stamp(int cx, int cy, std::uint16_t pressure) {
             r = radius * pixel;
         }
         pressure = width_.opacity(pressure, shape_);
+    }
+    if (buildup_) {
+        // Smaller intervals lay down less ink per dab, so a broad brush
+        // or width-varying nib is not saturated in one ordinary pass.
+        // Per-dab flow never exceeds 1/6, even at maximum spacing.
+        const auto spacing = step_ / unit;
+        const auto den = 65535 * std::max<std::int64_t>(6 * spacing, 4 * radius + 2);
+        const auto num = std::int64_t(pressure) * flow_ * spacing;
+        pressure = static_cast<std::uint16_t>(std::max<std::int64_t>(1, (num + den / 2) / den));
     }
     const int x0 = (cx + pixel / 2) / pixel;
     const int y0 = (cy + pixel / 2) / pixel;
@@ -219,8 +234,8 @@ Bounds Stroke::stamp(int cx, int cy, std::uint16_t pressure) {
                 const auto offset=Canvas::offset(x,y);
                 if (grain_) {
                     for (int j = 0; j < count; ++j)
-                        tile->paint(offset + j, 1, tooth(x + j, y, grain_, src));
-                } else if (!erase_) tile->paint(offset,static_cast<std::size_t>(count),src);
+                        tile->paint(offset + j, 1, tooth(x + j, y, grain_, src), buildup_);
+                } else if (!erase_) tile->paint(offset, static_cast<std::size_t>(count), src, buildup_);
                 else if (tile->before) {
                     for(int j=0;j<count;++j) {
                         auto& a=(*tile->live)[offset+j];

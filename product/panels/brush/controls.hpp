@@ -9,7 +9,8 @@ enum class Action : surface::Id {
     Vary = 10, Opacity, Constant, Pressure,
     Wet = 20, Pickup, Deposit, Stabilization,
     Standard = 30, Ink, Fine, Pencil, Airbrush, Flat, Imported, ResetPen,
-    Grain = 40, WidthPressure, OpacityPressure, RoundTip, SoftTip, FlatTip, InkTip
+    Grain = 40, WidthPressure, OpacityPressure, RoundTip, SoftTip, FlatTip, InkTip,
+    Uniform = 48, Buildup, Crossing
 };
 
 // The pinned slider is a second presentation of the brush panel operation.
