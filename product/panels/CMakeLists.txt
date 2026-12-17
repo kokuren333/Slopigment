@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+foreach(part IN ITEMS brush color layers selection sprite manga timeline host provider)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${part}/CMakeLists.txt")
+        add_subdirectory(${part})
+        if(TARGET panel_${part})
+            target_link_libraries(product_gui PRIVATE panel_${part})
+            target_compile_definitions(product_gui PRIVATE SLOP_PANEL_${part}=1)
+        endif()
+    endif()
+endforeach()

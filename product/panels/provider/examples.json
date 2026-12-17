@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "scope": "local",
+  "steps": [
+    {"op": "provider.insert", "args": {"text": "余白を保ち、短い線を加える案をください"}},
+    {"op": "provider.configure", "args": {"revision": 1, "model": "test-ink", "effort": "high"}},
+    {"op": "provider.edit", "args": {}},
+    {"op": "provider.selectArea", "args": {}},
+    {"op": "provider.area", "args": {"left": 48, "top": 32, "right": 144, "bottom": 112}},
+    {"op": "provider.review", "args": {}},
+    {"op": "provider.next", "args": {}, "whileEnabled": true},
+    {"op": "provider.send", "args": {}},
+    {"op": "provider.compare", "args": {}},
+    {"op": "provider.accept", "args": {}}
+  ]
+}

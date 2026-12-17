@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+add_library(panel_layers STATIC module.cpp view.cpp preview.cpp)
+target_compile_features(panel_layers PUBLIC cxx_std_20)
+target_link_libraries(panel_layers PUBLIC product_workbench studio_blend)
+if(NOT MSVC)
+    target_compile_options(panel_layers PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion)
+endif()
+
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/operations.json")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/operations.json" layers_guide)
+string(JSON layers_version GET "${layers_guide}" version)
+configure_file(guide.hpp.in layers_guide.hpp @ONLY)
+target_include_directories(panel_layers PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+
+if(BUILD_TESTING)
+    # The portable interaction and compositor checks can also run without
+    # building the host. The registered test adds the real GUI PSD encoder.
+    add_library(dock_layers_checks OBJECT test.cpp input_test.cpp preview_test.cpp)
+    target_link_libraries(dock_layers_checks PUBLIC panel_layers assistant_json)
+    if(MSVC)
+        target_compile_options(dock_layers_checks PUBLIC /UNDEBUG)
+    else()
+        target_compile_options(dock_layers_checks PUBLIC -UNDEBUG)
+    endif()
+    add_executable(dock_layers_unit EXCLUDE_FROM_ALL main_test.cpp)
+    target_link_libraries(dock_layers_unit PRIVATE dock_layers_checks)
+    add_executable(dock_layers_test main_test.cpp export_test.cpp)
+    target_compile_definitions(dock_layers_test PRIVATE DOCK_LAYERS_EXPORT_TEST=1)
+    target_link_libraries(dock_layers_test PRIVATE dock_layers_checks product_gui panel_layers)
+    add_test(NAME dock_layers COMMAND dock_layers_test)
+endif()

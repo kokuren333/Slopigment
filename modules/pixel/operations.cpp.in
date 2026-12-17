@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "modules/pixel/module.hpp"
+
+namespace slopigment::studio::pixel {
+
+std::string_view operations_json() noexcept {
+    return R"pixel(@catalog@)pixel";
+}
+
+std::string_view status_id(Status status) noexcept {
+    switch (status) {
+    case Status::@success@: return "@success@";
+@error_cases@    }
+    return {};
+}
+
+} // namespace slopigment::studio::pixel

@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: Apache-2.0
+#ifdef NDEBUG
+#error "image_livepaint requires active checks"
+#endif
+#include "product/generation/api.hpp"
+#include "product/gui/probe.hpp"
+#include "product/panels/brush/module.hpp"
+#include "product/panels/color/module.hpp"
+#include "product/panels/host/host.hpp"
+#include "test_support.hpp"
+#include "tools/assistant/json.hpp"
+#include <iostream>
+#include <vector>
+
+namespace slopigment::studio::livepaint_test {
+void input_tests();
+namespace {
+using namespace gui::probe;
+using color::Rgba16;
+using generation::composite;
+using generation::has_color;
+using generation::layer_pixel;
+using gui::App;
+using gui::Key;
+using surface::Rect;
+using assistant::Json;
+namespace dock = dockui;
+namespace wb = workbench;
+constexpr Rgba16 red{65535,0,0,65535}, black{0,0,0,65535}, white{65535,65535,65535,65535};
+
+Json inspect(App& app) {
+    return assistant::parse(app.dock_json(R"({"version":1,"op":"dock.inspect"})"));
+}
+
+Json invocation(App& app, std::string_view op) {
+    const auto state = inspect(app);
+    for (const auto& c : state.at("controls").list()) {
+        if (c.at("operation").str() == op) return c.at("invoke");
+    }
+    throw std::runtime_error("missing dock invocation " + std::string(op));
+}
+
+void send(App& app, const Json& request, std::string_view expected = "ready") {
+    const auto out = assistant::parse(app.dock_json(assistant::dump(request),Origin::Automation));
+    CHECK(out.at("verdict").str() == expected);
+    CHECK(out.at("changed").flag() == (expected == "ready"));
+}
+
+Rect control(const App& app, std::string_view op) {
+    for (const auto& item : app.dock()->items()) {
+        if (item.local && item.operation == op) {
+            CHECK(item.action.enabled && item.action.bounds.visible());
+            CHECK(app.bounds(item.action.id) == item.action.bounds);
+            return item.action.bounds;
+        }
+    }
+    throw std::runtime_error("missing dock control " + std::string(op));
+}
+
+void choose_red(App& app) {
+    click(app,dock::tab(dock::Kind::Color));
+    const auto r = control(app,"dock.color.sv");
+    mouse(app,A::Down,r.x,r.y);
+    mouse(app,A::Update,r.x+r.width-1,r.y);
+    CHECK(app.dock()->captured() && app.dock()->tools().foreground == black);
+    mouse(app,A::Up,r.x+r.width-1,r.y,false);
+    CHECK(!app.dock()->captured() && app.dock()->tools().foreground == red);
+}
+
+unsigned screen_pixel(const gui::Frame& frame, int x, int y) {
+    for (const auto& image : frame.images) {
+        const auto b = image.bounds;
+        if (!b.contains(x,y)) continue;
+        const int stride = image.stride ? image.stride : b.width;
+        const auto i = std::size_t((y-b.y)*stride + x-b.x + image.source_x);
+        CHECK(i < image.pixels.size());
+        return image.pixels[i];
+    }
+    throw std::runtime_error("no paint damage at contact");
+}
+
+void studio_color() {
+    App app;
+    CHECK(app.dock() && app.workbench());
+    const auto& ui = *app.workbench();
+    CHECK(&app.session() == &ui.session());
+    const auto& doc = app.session().document();
+    const auto initial = doc.target();
+    click(app,dock::Open);
+    CHECK(app.dock()->state().open);
+    choose_red(app);
+    CHECK(doc.target() == initial && !doc.undo_depth() && !has_color(doc));
+    CHECK(inspect(app).at("ink_format").str() == "gray16");
+    CHECK(app.bounds(wb::Actual).visible());
+    click(app,wb::Actual);
+    CHECK(ui.zoom() == 1);
+    const auto paper = ui.layout().visible;
+    const int u = x(paper), v = y(paper);
+    const auto at = ui.layout().pixel_at(u,v).value();
+    const auto pixel = [&] { return layer_pixel(doc,initial.layer,at.x,at.y); };
+    const auto flat = [&] { return composite(doc,at.x,at.y); };
+    CHECK(screen_pixel(app.paint(),u,v) == 0xffffff);
+    pen(app,A::Down,u,v);
+    CHECK(doc.drawing() && ui.inking() && pixel() == red && flat() == red);
+    CHECK(doc.target() == initial && !doc.undo_depth() && !app.unsaved());
+    CHECK(screen_pixel(app.paint(),u,v) == 0xff0000);
+    app.capture_lost(11);
+    CHECK(!doc.drawing() && !ui.captured() && pixel() == Rgba16{} && flat() == white);
+    CHECK(!has_color(doc) && doc.target() == initial && !doc.undo_depth());
+    CHECK(screen_pixel(app.paint(),u,v) == 0xffffff);
+    pen(app,A::Down,u,v);
+    pen(app,A::Update,u+10,v);
+    pen(app,A::Up,u+10,v,0,11,false);
+    CHECK(!doc.drawing() && doc.undo_depth() == 1 && app.unsaved());
+    CHECK(pixel() == red && composite(doc,at.x+10,at.y) == red);
+    CHECK(screen_pixel(app.paint(),u,v) == 0xff0000);
+    app.key({Key::Z,true});
+    CHECK(!has_color(doc) && !doc.undo_depth() && doc.redo_depth() == 1);
+    CHECK(pixel() == Rgba16{} && flat() == white);
+    CHECK(screen_pixel(app.paint(),u,v) == 0xffffff);
+    app.key({Key::Y,true});
+    CHECK(doc.undo_depth() == 1 && !doc.redo_depth() && pixel() == red && flat() == red);
+    CHECK(screen_pixel(app.paint(),u,v) == 0xff0000);
+    CHECK(inspect(app).at("ink_format").str() == "rgba16");
+    click(app,gui::FileMenu);
+    CHECK(app.bounds(wb::DocumentInfo).visible());
+    click(app,wb::DocumentInfo);
+    CHECK(contains(app.paint(),u8"カラー・RGBA 16 bit"));
+    app.key({Key::Escape});
+    // A finished color stroke must be safe to leave on screen while
+    // switching tabs, including panels whose previews are ink-only.
+    const auto saved = doc.target();
+    for (const auto k : {dock::Kind::Brush, dock::Kind::Layers, dock::Kind::Selection,
+                        dock::Kind::Timeline, dock::Kind::Sprite, dock::Kind::Manga, dock::Kind::Color}) {
+        click(app,dock::tab(k));
+        CHECK(app.dock()->state().active == k);
+        const auto frame = app.paint();
+        if (k == dock::Kind::Layers || k == dock::Kind::Selection)
+            CHECK(contains(frame,u8"カラー層のプレビューは未対応です"));
+        if (k == dock::Kind::Timeline) {
+            send(app,invocation(app,"timeline.create"),"invalid");
+            CHECK(contains(app.paint(),u8"カラー層のコマ記録は未対応です"));
+        }
+        CHECK(doc.target() == saved && pixel() == red && flat() == red);
+    }
+}
+
+void closed_dock() {
+    App app;
+    const auto& doc = app.session().document();
+    const auto& ui = *app.workbench();
+    const auto target = doc.target();
+    click(app,dock::Open);
+    choose_red(app);
+    send(app,invocation(app,"dock.color.opacity"));
+    const Rgba16 tint = color::from_srgb8({255,0,0,230});
+    CHECK(app.dock()->tools().foreground == tint);
+    const auto alpha = control(app,"dock.color.opacity");
+    mouse(app,A::Down,alpha.x,y(alpha));
+    app.key({Key::Escape});
+    CHECK(!app.dock()->captured() && app.dock()->tools().foreground == tint);
+    click(app,dock::Close);
+    CHECK(!app.dock()->state().open && doc.target() == target);
+    click(app,wb::Actual);
+    click(app,wb::Pressure);
+    CHECK(!ui.pressure_enabled() && !inspect(app).at("pressure_enabled").flag());
+    const auto paper = ui.layout().visible;
+    const int u = x(paper), v = y(paper);
+    const auto at = ui.layout().pixel_at(u,v).value();
+    pen(app,A::Down,u,v,0);
+    CHECK(!doc.drawing() && ui.inking());
+    pen(app,A::Update,u,v,1);
+    CHECK(layer_pixel(doc,1,at.x,at.y) == tint);
+    app.key({Key::Escape});
+    CHECK(!doc.drawing() && !ui.inking() && !has_color(doc) && doc.target() == target);
+    pen(app,A::Down,u,v,1);
+    pen(app,A::Up,u,v,0,11,false);
+    CHECK(layer_pixel(doc,1,at.x,at.y) == tint && doc.undo_depth() == 1);
+    const auto flat = color::source_over(tint,white);
+    CHECK(composite(doc,at.x,at.y) == flat);
+    const auto display = color::to_srgb8(flat);
+    CHECK(screen_pixel(app.paint(),u,v) == (0xff0000u | unsigned(display.g)<<8 | display.b));
+    click(app,dock::Open);
+    CHECK(app.dock()->tools().foreground == tint);
+}
+
+// A single small pixel window covers the two contacts, their edges and gaps.
+std::vector<Rgba16> patch(const core::Document& doc, int x, int y) {
+    std::vector<Rgba16> result;
+    for (int dy=-2; dy<=2; ++dy) for (int dx=-2; dx<=11; ++dx) {
+        const auto raw = layer_pixel(doc,doc.target().layer,x+dx,y+dy);
+        const auto flat = composite(doc,x+dx,y+dy);
+        CHECK(flat == color::source_over(raw,white));
+        result.insert(result.end(),{raw,flat});
+    }
+    return result;
+}
+
+std::vector<Rgba16> dock_stroke(bool activate) {
+    App app;
+    const auto& doc = app.session().document();
+    const auto& ui = *app.workbench();
+    const auto& tools = app.dock()->tools();
+    CHECK(tools.foreground == black && !tools.wet && !tools.pickup && tools.deposit == 65535);
+    app.key({Key::D,true});
+    click(app,wb::Actual);
+    CHECK(ui.zoom() == 1);
+    const auto tap = [&](std::string_view op) {
+        if (activate) send(app,invocation(app,op));
+        else click(app,control(app,op));
+    };
+    tap("brush.size.px2");
+    CHECK(ui.diameter() == 2 && tools.radius_px == 1);
+    if (activate) {
+        click(app,dock::tab(dock::Kind::Color));
+        const auto token = invocation(app,"dock.color.sv");
+        send(app,token);
+        send(app,token,"stale");
+    } else choose_red(app);
+    const auto paper = ui.layout().visible;
+    const int u=x(paper), v=y(paper);
+    const auto at = ui.layout().pixel_at(u,v).value();
+    const auto prior = invocation(app,"dock.color.swap");
+    click(app,paper);
+    CHECK(doc.undo_depth() == 1 && layer_pixel(doc,1,at.x,at.y) == red);
+    send(app,prior,"stale");
+    CHECK(tools.foreground == red);
+    tap("dock.color.swap");
+    CHECK(tools.foreground == black);
+    click(app,dock::tab(dock::Kind::Brush));
+    tap("brush.wet");
+    CHECK(contains(app.paint(),u8"拾う量を上げると混色します"));
+    for (auto op : {"brush.pickup","brush.deposit"}) {
+        if (activate) {
+            if (tools.deposit == 65535 && std::string_view(op) == "brush.deposit") tap(op);
+            tap(op);
+        }
+        tap(op);
+    }
+    CHECK(tools.wet && tools.pickup == 32768 && tools.deposit == 32768);
+    // Cancel a drag to full flow. The pressure strip only changes the sample.
+    const auto deposit = control(app,"brush.deposit");
+    mouse(app,A::Down,deposit.x+deposit.width-1,y(deposit));
+    CHECK(app.mouse_captured() && tools.deposit == 32768);
+    app.capture_lost();
+    CHECK(tools.deposit == 32768 && !app.mouse_captured());
+    const auto pressure = control(app,"brush.preview.pressure");
+    mouse(app,A::Down,pressure.x,y(pressure));
+    mouse(app,A::Up,pressure.x,y(pressure),false);
+    const auto state = inspect(app);
+    CHECK(state.at("pressure_enabled").flag() && state.at("density_percent").as_int() == 100);
+    CHECK(contains(app.paint(),u8"模擬筆圧は見本用"));
+    const auto change = invocation(app,"brush.deposit");
+    const auto metrics = ui.counters();
+    const auto expected = doc.target();
+    pen(app,A::Down,u,v,0);
+    CHECK(ui.inking() && !doc.drawing());
+    send(app,change,"busy");
+    pen(app,A::Update,u,v,512);
+    CHECK(doc.drawing() && app.session().workspace().owner() == 11);
+    CHECK(layer_pixel(doc,1,at.x,at.y) == Rgba16{53247,0,0,65535});
+    const auto dab = app.paint();
+    CHECK(dab.foreground.empty() && dab.background.empty() && dab.images.size() == 1);
+    CHECK(dab.images.front().bounds.width < 10 && dab.images.front().bounds.height < 10);
+    send(app,change,"busy");
+    pen(app,A::Update,u+9,v,1024,16);
+    app.capture_lost(16);
+    CHECK(ui.inking() && layer_pixel(doc,1,at.x+9,at.y) == Rgba16{});
+    pen(app,A::Update,u+9,v);
+    CHECK(layer_pixel(doc,1,at.x+9,at.y) == Rgba16{8192,0,0,32768});
+    const auto during = patch(doc,at.x,at.y);
+    CHECK(doc.target() == expected && doc.undo_depth() == 1 && tools.deposit == 32768);
+    pen(app,A::Up,u+9,v,0,11,false);
+    const auto after = ui.counters();
+    CHECK(after.ink_packets == metrics.ink_packets + 4);
+    CHECK(after.builds == metrics.builds && after.full_frames == metrics.full_frames);
+    CHECK(after.measurements == metrics.measurements && after.ui_pixels == metrics.ui_pixels);
+    CHECK(after.thumbnails == metrics.thumbnails && after.brush_strips == metrics.brush_strips);
+    CHECK(after.source_pixels - metrics.source_pixels < 100);
+    CHECK(!ui.inking() && !doc.drawing() && doc.undo_depth() == 2);
+    CHECK(patch(doc,at.x,at.y) == during);
+    send(app,change,"stale");
+    app.key({Key::Z,true});
+    CHECK(doc.undo_depth() == 1 && layer_pixel(doc,1,at.x,at.y) == red);
+    CHECK(layer_pixel(doc,1,at.x+9,at.y) == Rgba16{});
+    app.key({Key::Y,true});
+    CHECK(patch(doc,at.x,at.y) == during);
+    return during;
+}
+
+void typed_parity() {
+    const auto expected = dock_stroke(false);
+    CHECK(dock_stroke(true) == expected);
+
+    integration::Session session(15,14,5);
+    wb::Workspace ui(session);
+    CHECK(ui.activate(wb::Actual).verdict == Verdict::Ready && ui.zoom() == 1);
+    const auto& doc = session.document();
+    dock::Tools tools;
+    dock::Context ctx{session,ui,doc.target()};
+    dock::picker::ColorPanel picker;
+    dock::brush_panel::BrushPanel brush;
+    const auto set = [&](auto command) {
+        CHECK(picker.execute(ctx,tools,Origin::Assistant,ctx.target,command).result.verdict == Verdict::Ready);
+    };
+    const auto adjust = [&](std::string_view op, std::optional<int> value = {}) {
+        CHECK(brush.execute(ctx,tools,{op,ctx.target,Origin::Assistant,value}).verdict == Verdict::Ready);
+    };
+    adjust("brush.size.px2");
+    set(dock::picker::Set{255,0,0,255});
+    CHECK(ui.select_paint(ctx.target,tools) == Verdict::Ready);
+    const auto page = ui.layout().paper;
+    ui.route({surface::Event::Down,page.x+2,page.y+2,8});
+    CHECK(ui.route({surface::Event::Up,page.x+2,page.y+2,8}).committed && ui.idle());
+    CHECK(layer_pixel(doc,1,2,2) == red);
+    CHECK(brush.execute(ctx,tools,{"brush.wet",ctx.target,Origin::Assistant,1}).verdict == Verdict::Stale);
+    CHECK(picker.execute(ctx,tools,Origin::Assistant,ctx.target,dock::picker::Swap{}).result.verdict == Verdict::Stale);
+    ctx.target = doc.target();
+    set(dock::picker::Swap{});
+    adjust("brush.wet",1);
+    adjust("brush.pickup",32768);
+    adjust("brush.deposit",32768);
+    adjust("brush.preview.pressure",0);
+    CHECK(ui.select_paint(ctx.target,tools) == Verdict::Ready);
+    const auto packet = [&](A a, int x, unsigned p) {
+        return ui.pointer({input::Source::Pen,8,a,page.x+x,page.y+2,true,a!=A::Up,p,true});
+    };
+    CHECK(packet(A::Down,2,0).damage.empty());
+    CHECK(packet(A::Update,2,512).verdict == Verdict::Ready);
+    CHECK(packet(A::Update,11,1024).verdict == Verdict::Ready);
+    CHECK(packet(A::Up,11,0).committed);
+    CHECK(patch(doc,2,2) == expected);
+    CHECK(ui.command(gui::Undo).committed);
+    // Replaying the calibrated InkEvents on the very same Session must
+    // reproduce the complete window, including the interpolated edges.
+    CHECK(session.mapped_ink({Event::Begin,8,{2,2,32768,true}},{1}).verdict == Verdict::Ready);
+    CHECK(session.mapped_ink({Event::Move,8,{11,2,65535,true}},{1}).verdict == Verdict::Ready);
+    CHECK(session.mapped_ink({Event::End,8,{}},{1}).committed);
+    CHECK(patch(doc,2,2) == expected);
+}
+} // namespace
+} // namespace slopigment::studio::livepaint_test
+
+int main() {
+    try {
+        slopigment::studio::livepaint_test::studio_color();
+        slopigment::studio::livepaint_test::closed_dock();
+        slopigment::studio::livepaint_test::typed_parity();
+        slopigment::studio::livepaint_test::input_tests();
+        std::cout << "livepaint OK\n";
+    } catch (const assistant::Failure& ex) {
+        std::cerr << ex.code << ' ' << ex.path << '\n';
+        return 1;
+    } catch (const std::exception& ex) {
+        std::cerr << ex.what() << '\n';
+        return 1;
+    }
+}

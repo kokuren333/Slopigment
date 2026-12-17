@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+#include <cstdint>
+#include <string_view>
+
+namespace slopigment::studio::dockui::selection::catalog {
+inline constexpr std::uint32_t version = @SELECTION_VERSION@;
+inline constexpr std::string_view names[]{
+@SELECTION_IDS@};
+inline constexpr std::string_view json = R"selection(@SELECTION_JSON@)selection";
+} // namespace slopigment::studio::dockui::selection::catalog

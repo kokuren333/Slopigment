@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+#include "product/panels/brush/module.hpp"
+#include "product/workbench/detail.hpp"
+
+namespace slopigment::studio::dockui::brush_panel {
+inline surface::Id id(Action action) { return static_cast<surface::Id>(action); }
+inline bool track(Action action) {
+    return action == Action::Pickup || action == Action::Deposit || action == Action::Pressure ||
+           action == Action::Stabilization;
+}
+inline bool same_brush(const Tools& a, const Tools& b) {
+    return a.radius_px == b.radius_px && a.foreground == b.foreground && a.wet == b.wet &&
+           a.pickup == b.pickup && a.deposit == b.deposit;
+}
+inline int px(int dip, int dpi) { return (dip * dpi + 48) / 96; }
+inline surface::Rect rail(surface::Rect hit, int dpi) {
+    const int pad = px(5, dpi);
+    return workbench::side(hit, pad, hit.width - 2 * pad);
+}
+inline int maximum(Action action) {
+    return action == Action::Stabilization ? max_stabilization : 65535;
+}
+inline int thumb(int span, int value, int limit) {
+    return int((std::int64_t(span) * std::clamp(value, 0, limit) + limit / 2) / limit);
+}
+inline int& level(Action a, Tools& tools, Preview& preview) {
+    if (a == Action::Stabilization) return tools.stabilization;
+    if (a == Action::Pickup) return tools.pickup;
+    if (a == Action::Deposit) return tools.deposit;
+    return preview.pressure;
+}
+[[nodiscard]] Verdict check(const Context&, Target expected, Origin);
+[[nodiscard]] const Operation& operation(Action);
+} // namespace slopigment::studio::dockui::brush_panel

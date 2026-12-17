@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+if(NOT TARGET studio_contract)
+    return()
+endif()
+
+include(catalog.cmake)
+add_library(studio_panels STATIC module.cpp geometry.cpp)
+target_compile_features(studio_panels PUBLIC cxx_std_20)
+target_include_directories(studio_panels PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(studio_panels PUBLIC studio_contract studio_color)
+
+if(BUILD_TESTING)
+    add_executable(wave_panels_test test.cpp)
+    target_link_libraries(wave_panels_test PRIVATE studio_panels)
+    if(MSVC)
+        target_compile_options(wave_panels_test PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(wave_panels_test PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME wave_panels COMMAND wave_panels_test)
+endif()

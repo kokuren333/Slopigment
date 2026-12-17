@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string_view>
+
+namespace slopigment::studio::dockui::sprite_detail {
+inline constexpr std::uint32_t version = @sprite_version@;
+enum class Op {
+@symbols@    Count
+};
+inline constexpr std::array<std::string_view, static_cast<std::size_t>(Op::Count)> names{
+@names@};
+inline constexpr std::string_view catalog = R"sprite(@sprite_catalog@)sprite";
+} // namespace slopigment::studio::dockui::sprite_detail

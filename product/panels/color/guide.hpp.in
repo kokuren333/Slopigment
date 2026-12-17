@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+#include "product/panels/color/module.hpp"
+namespace slopigment::studio::dockui::picker {
+inline constexpr std::string_view guide = R"color(@color_guide@)color";
+using Args = std::array<int, 4>;
+struct Binding {
+    std::string_view name;
+    surface::Id control;
+    std::size_t count;
+    std::array<std::string_view, 4> fields;
+    Command (*make)(Args);
+};
+inline constexpr Binding bindings[]{
+@bindings@};
+static_assert(std::size(bindings) == std::variant_size_v<Command>);
+}

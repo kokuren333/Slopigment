@@ -1,0 +1,76 @@
+{
+  "license": "Apache-2.0",
+  "version": 1,
+  "interface": "dockui::selection::Editor::execute",
+  "envelope": {
+    "expected": {"target": {"document": "positive u64", "revision": "u64", "layer": "positive u64"}, "sequence": "u64"},
+    "origin": ["Human", "Assistant", "Automation"],
+    "host": "Bind the live Context and Tools on the writer thread. Read state(context).token before issuing a request. Use the returned token for the next request.",
+    "effect": "Selection in this panel only. No ink, document history, network, CLI or MCP writes."
+  },
+  "units": {
+    "point": "integer source pixel edges [x,y] from top left, right and down positive",
+    "bounds": "source pixels [left,top,right,bottom), right and bottom excluded",
+    "coverage": "row-major u16 mask, 0 outside and 65535 inside. Independent of layer alpha.",
+    "count": "selected source pixels"
+  },
+  "initial": {"mode": "replace", "selected": 0, "view": "page"},
+  "operations": [
+    {"id": "selection.tool.lasso", "purpose_ja": "投げ縄を使う"},
+    {"id": "selection.tool.draw", "purpose_ja": "選択を残して描画に戻る"},
+    {"id": "selection.mode.replace", "purpose_ja": "新しく囲み直す"},
+    {"id": "selection.mode.add", "purpose_ja": "囲んだ部分を選択に加える"},
+    {"id": "selection.mode.subtract", "purpose_ja": "囲んだ部分を選択から除く"},
+    {"id": "selection.mode.intersect", "purpose_ja": "重なる部分だけを選ぶ"},
+    {"id": "selection.view.page", "purpose_ja": "縮小原稿に全体を表示する"},
+    {"id": "selection.view.detail", "purpose_ja": "選択の周囲も含めて拡大表示する"},
+    {
+      "id": "selection.stage", "purpose_ja": "現在のモードで選択を仮更新する",
+      "args": {"contours": "array of 1..1024 point arrays, at least 3 points each, 65536 total, absolute coordinate at most 1048576"},
+      "raster": "implicit close, even-odd pixel centre coverage, 524288 edge rows maximum. Empty operand rejected.",
+      "requires": "tools.lasso, editable target, no pending edit. Each mode command also activates the tool."
+    },
+    {"id": "selection.undo", "purpose_ja": "選択を一つ戻す"},
+    {"id": "selection.redo", "purpose_ja": "戻した選択をやり直す"},
+    {"id": "selection.clear", "purpose_ja": "選択解除をプレビューする"},
+    {"id": "selection.cancel", "purpose_ja": "仮選択を破棄する"},
+    {"id": "selection.apply", "purpose_ja": "選択範囲を確定する", "history": "one selection undo if changed, no document commit"},
+    {
+      "id": "selection.review", "purpose_ja": "指定した窓の選択と輪郭を読む",
+      "args": {"region": "nonempty bounds inside the paper, area <= 1048576", "opacity": "optional outline u16, default 0", "tolerance": "optional 0 or 1 px, default 0", "reference": "optional {source: bounds, mask: u16[]} including the clipped 1+tolerance px halo"},
+      "returns": "region, selected in region, pixels {mask,outline,edge,edge_changed}, optional comparison"
+    }
+  ],
+  "errors": {
+    "Busy": "Finish or cancel the active contact or draft with its owner.",
+    "Stale": "Read the live target and panel sequence again. Do not replay a prior approval.",
+    "Invalid": "Check the name, version, arguments, editable layer, geometry and history."
+  },
+  "example": {
+    "document": 41, "width": 14, "height": 10,
+    "commands": [
+      {"id": "selection.tool.lasso", "selected": 0},
+      {"id": "selection.mode.replace", "selected": 0},
+      {"id": "selection.stage", "args": {"contours": [[[2,2],[8,2],[8,8],[2,8]]]}, "selected": 36},
+      {"id": "selection.review", "args": {"region": [1,1,9,9], "opacity": 65535}, "selected": 36, "window": 36},
+      {"id": "selection.apply", "selected": 36},
+      {"id": "selection.view.detail", "selected": 36},
+      {"id": "selection.view.page", "selected": 36},
+      {"id": "selection.mode.add", "selected": 36},
+      {"id": "selection.stage", "args": {"contours": [[[6,3],[12,3],[12,7],[6,7]]]}, "selected": 52},
+      {"id": "selection.apply", "selected": 52},
+      {"id": "selection.mode.subtract", "selected": 52},
+      {"id": "selection.stage", "args": {"contours": [[[4,4],[6,4],[6,6],[4,6]]]}, "selected": 48},
+      {"id": "selection.apply", "selected": 48},
+      {"id": "selection.mode.intersect", "selected": 48},
+      {"id": "selection.stage", "args": {"contours": [[[0,1],[8,1],[8,9],[0,9]]]}, "selected": 32},
+      {"id": "selection.apply", "selected": 32},
+      {"id": "selection.undo", "selected": 48},
+      {"id": "selection.redo", "selected": 32},
+      {"id": "selection.clear", "selected": 0},
+      {"id": "selection.cancel", "selected": 32},
+      {"id": "selection.tool.draw", "selected": 32}
+    ],
+    "final": {"undo": 4, "redo": 0, "selected": 32, "document_revision": 0}
+  }
+}

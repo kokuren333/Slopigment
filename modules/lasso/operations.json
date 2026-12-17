@@ -1,0 +1,83 @@
+{
+  "license": "Apache-2.0",
+  "version": 1,
+  "envelope": {
+    "expected": {"target": {"document": "u64>0", "revision": "u64", "layer": "stable LayerId>0"}, "sequence": "u64"},
+    "origin": ["Human", "Assistant", "Automation"],
+    "live": "host-supplied transform.Live",
+    "next": "use returned state.token, including after rollback"
+  },
+  "units": {
+    "point": "i32[x,y] source pixel edges, +x right, +y down",
+    "bounds": "[left,top,right,bottom) source px",
+    "dirty": "[left,top,right,bottom) document px, clipped to viewport",
+    "mask": "u16 row-major, 0 hidden, 65535 fully selected, positive inside",
+    "counts": "pixels"
+  },
+  "operations": [
+    {
+      "id": "lasso.stage",
+      "purpose_ja": "自由な輪郭で選択を仮更新する",
+      "requires": "idle editable transform.Selection, current token, no active edit",
+      "arguments": {
+        "contours": {"type": "point[][]", "required": true, "min": 1, "max": 1024, "min_points_each": 3, "max_points_total": 65536, "max_abs_coordinate": 1048576},
+        "mode": {"enum": ["replace", "add", "subtract", "intersect"], "default": "replace"}
+      },
+      "raster": {"close": "implicit", "fill": "even-odd", "sample": "pixel centre", "span": "[left,right)", "clip": "committed.source", "max_edge_rows": 524288},
+      "coverage": {
+        "replace": {"inside": 65535, "outside": 0},
+        "add": {"inside": 65535, "outside": "keep"},
+        "subtract": {"inside": 0, "outside": "keep"},
+        "intersect": {"inside": "keep", "outside": 0}
+      },
+      "returns": {"status": "transform.Status", "state": "transform.State?", "dirty": "bounds", "region": "operand bounds", "selected": "operand count"},
+      "undo": {"accept": "transform.commit", "discard": "transform.cancel", "undo": "transform.undo", "redo": "transform.redo", "edits_if_changed": 1, "edits_if_unchanged": 0}
+    },
+    {
+      "id": "lasso.review",
+      "purpose_ja": "原画上の選択と輪郭を読み、任意の基準とのずれを数える",
+      "requires": "current token, same origin during an edit",
+      "arguments": {
+        "region": {"type": "bounds", "required": true, "within": "committed.source", "max_area": 1048576},
+        "opacity": {"type": "int", "unit": "outline alpha", "min": 0, "max": 65535, "default": 0},
+        "tolerance": {"type": "int", "unit": "source px Chebyshev", "min": 0, "max": 1, "default": 0},
+        "reference": {"type": {"source": "bounds", "mask": "u16[area(source)]"}, "contains": "region expanded by 1+tolerance px, clipped to committed.source", "default": null}
+      },
+      "returns": {"status": "transform.Status", "state": "transform.State?", "region": "bounds", "selected": "positive count", "pixels": "row-major {mask:u16, outline:u16, edge:bool, edge_changed:bool}", "comparison": "optional counts {extra, missing, edges, reference_edges, matched, reference_matched}"},
+      "boundary_f1": "harmonic mean of matched/edges and reference_matched/reference_edges, undefined when either boundary is empty",
+      "undo": null
+    }
+  ],
+  "errors": {
+    "invalid": "対象の実在と引数を確認。対象内の画素中心を一つ以上囲む。",
+    "limit": "点数、交差数、読取面積、変形履歴の空きを確認して再入力。",
+    "busy": "描画または編集中の操作を終えて状態を取り直す。",
+    "stale": "現行の文書、版、層と連番を確認し、範囲を見直す。",
+    "locked": "対象層の編集権限を確認する。",
+    "canceled": "仮更新を破棄済み。再開時にトークンを取り直す。",
+    "unsupported": "操作名、版、引数の型を照合する。",
+    "no_history": "変形の履歴件数を確認する。"
+  },
+  "example": {
+    "initial": {"target": {"document": 7, "revision": 0, "layer": 1}, "sequence": 0, "source": [0,0,8,6], "gray": 0, "placement": "identity"},
+    "binding": "Pass the current token and live target at each step. Count the visible mask over the source after each call.",
+    "commands": [
+      {"id": "lasso.stage", "args": {"contours": [[[1,1],[5,1],[5,5],[1,5]]]}, "status": "ok", "positive": 16},
+      {"id": "lasso.review", "args": {"region": [0,0,8,6]}, "status": "ok", "positive": 16},
+      {"id": "transform.commit", "args": {}, "status": "ok", "positive": 16},
+      {"id": "lasso.stage", "args": {"mode": "subtract", "contours": [[[2,2],[4,2],[4,4],[2,4]]]}, "status": "ok", "positive": 12},
+      {"id": "transform.commit", "args": {}, "status": "ok", "positive": 12},
+      {"id": "lasso.stage", "args": {"mode": "add", "contours": [[[5,1],[7,1],[7,3],[5,3]]]}, "status": "ok", "positive": 16},
+      {"id": "transform.cancel", "args": {}, "status": "ok", "positive": 12},
+      {"id": "lasso.stage", "args": {"mode": "add", "contours": [[[5,1],[7,1],[7,3],[5,3]]]}, "status": "ok", "positive": 16},
+      {"id": "transform.commit", "args": {}, "status": "ok", "positive": 16},
+      {"id": "lasso.stage", "args": {"mode": "intersect", "contours": [[[0,0],[4,0],[4,6],[0,6]]]}, "status": "ok", "positive": 8},
+      {"id": "transform.commit", "args": {}, "status": "ok", "positive": 8},
+      {"id": "transform.undo", "args": {}, "status": "ok", "positive": 16},
+      {"id": "transform.redo", "args": {}, "status": "ok", "positive": 8},
+      {"id": "lasso.review", "args": {"region": [0,0,2,2], "opacity": 32768, "tolerance": 1, "reference": {"source": [0,0,4,4], "mask": [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}}, "status": "ok", "positive": 8, "comparison": [1,1,1,1,1,1]},
+      {"id": "lasso.stage", "args": {"contours": [[[0,0],[1,1],[2,2]]]}, "status": "invalid", "positive": 8}
+    ],
+    "final": {"revision": 6, "undo_count": 4, "redo_count": 0}
+  }
+}

@@ -1,0 +1,788 @@
+{
+  "autoAccept": false,
+  "guide": "slopigment://studio/local-sharing",
+  "instructions": "Studio の「ファイル」→「ローカル共有」で許可し、表示された ID を --session に指定します。「原稿に戻る」を押し、live.state の target 全体を ifTarget に渡します。例の ifTarget と提案番号は実際の応答に置き換えてください。矩形は左上原点の原稿 px、右端と下端を含みません。表示範囲内で各辺 1～256 px。提案は一度に 1 件。採用・却下・切断は Studio で行います。外部送信、保存、自動採用はありません。共有中は同じ OS 利用者の接続先が表示範囲の画像を繰り返し取得・保持できます。",
+  "limits": {
+    "frameBytes": 445100,
+    "layerSamples": 4194304,
+    "pending": 1,
+    "pngBytes": 327680,
+    "side": 256
+  },
+  "mode": "studio",
+  "offline": true,
+  "providers": false,
+  "tools": [
+    {
+      "_meta": {
+        "automaticRetry": false,
+        "errors": [
+          "session_unavailable",
+          "busy",
+          "unsupported_field",
+          "invalid_type",
+          "input_limit"
+        ],
+        "example": {
+          "args": {},
+          "op": "live.state",
+          "version": 1
+        },
+        "history": "ツールは履歴を変更しない。GUI での採用は 1 回の Undo で取消可能。",
+        "permission": "Studio でこの原稿のローカル共有を明示的に許可",
+        "precondition": "原稿に戻り、ペンを離す。",
+        "recovery": "busy なら離筆してカードを閉じる。stale_target なら状態を再取得し、内容を再確認する。通信が途切れたら Studio の共有と提案の状態を確認し、無条件に再送しない。",
+        "version": 1
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "共有中の Studio の寸法、版、選択層、表示範囲、履歴数と提案番号を確認する。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "name": "live.state",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "editable": {
+            "type": "boolean"
+          },
+          "height": {
+            "maximum": 32768,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "layerCount": {
+            "description": "固定紙を除く層数",
+            "maximum": 18446744073709551615,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pending": {
+            "description": "同じ共有の live.propose が発行した提案番号。",
+            "maximum": 18446744073709551615,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "redoDepth": {
+            "maximum": 18446744073709551615,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "target": {
+            "additionalProperties": false,
+            "description": "live.state が返した共有範囲、文書 ID、版、選択層 ID の組。",
+            "properties": {
+              "document": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "layer": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "revision": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scope": {
+                "description": "共有ごとに変わる照合用 ID。接続 ID とは別。",
+                "maxLength": 32,
+                "minLength": 32,
+                "type": "string"
+              }
+            },
+            "required": [
+              "document",
+              "layer",
+              "revision",
+              "scope"
+            ],
+            "type": "object"
+          },
+          "undoDepth": {
+            "maximum": 18446744073709551615,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "visible": {
+            "additionalProperties": false,
+            "description": "文書左上を原点とする px。右端、下端を含まない非空の矩形。",
+            "properties": {
+              "bottom": {
+                "maximum": 32768,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "left": {
+                "maximum": 32767,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "right": {
+                "maximum": 32768,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "top": {
+                "maximum": 32767,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "bottom",
+              "left",
+              "right",
+              "top"
+            ],
+            "type": "object"
+          },
+          "width": {
+            "maximum": 32768,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "editable",
+          "height",
+          "layerCount",
+          "pending",
+          "redoDepth",
+          "target",
+          "undoDepth",
+          "visible",
+          "width"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "automaticRetry": false,
+        "errors": [
+          "session_unavailable",
+          "busy",
+          "unsupported_field",
+          "invalid_type",
+          "input_limit",
+          "missing_field",
+          "out_of_range",
+          "stale_target",
+          "outside_view",
+          "work_limit"
+        ],
+        "example": {
+          "args": {
+            "ifTarget": {
+              "document": 1,
+              "layer": 1,
+              "revision": 0,
+              "scope": "00000000000000000000000000000000"
+            },
+            "region": {
+              "bottom": 541,
+              "left": 959,
+              "right": 961,
+              "top": 539
+            }
+          },
+          "op": "live.render",
+          "version": 1
+        },
+        "history": "ツールは履歴を変更しない。GUI での採用は 1 回の Undo で取消可能。",
+        "permission": "Studio でこの原稿のローカル共有を明示的に許可",
+        "precondition": "原稿に戻り、ペンを離す。live.state の target 全体が一致すること。",
+        "recovery": "busy なら離筆してカードを閉じる。stale_target なら状態を再取得し、内容を再確認する。通信が途切れたら Studio の共有と提案の状態を確認し、無条件に再送しない。",
+        "version": 1
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "表示範囲内の可視層を白紙上に合成し、指定した原稿矩形だけを RGBA8 PNG で返す。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "ifTarget": {
+            "additionalProperties": false,
+            "description": "live.state が返した共有範囲、文書 ID、版、選択層 ID の組。",
+            "properties": {
+              "document": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "layer": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "revision": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scope": {
+                "description": "共有ごとに変わる照合用 ID。接続 ID とは別。",
+                "maxLength": 32,
+                "minLength": 32,
+                "type": "string"
+              }
+            },
+            "required": [
+              "document",
+              "layer",
+              "revision",
+              "scope"
+            ],
+            "type": "object"
+          },
+          "region": {
+            "additionalProperties": false,
+            "description": "表示内の半開矩形。各辺 1～256 原稿 px。",
+            "properties": {
+              "bottom": {
+                "maximum": 32768,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "left": {
+                "maximum": 32767,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "right": {
+                "maximum": 32768,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "top": {
+                "maximum": 32767,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "bottom",
+              "left",
+              "right",
+              "top"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "ifTarget",
+          "region"
+        ],
+        "type": "object"
+      },
+      "name": "live.render",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "encoding": {
+            "enum": [
+              "base64"
+            ],
+            "type": "string"
+          },
+          "height": {
+            "maximum": 256,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "mimeType": {
+            "enum": [
+              "image/png"
+            ],
+            "type": "string"
+          },
+          "png": {
+            "contentEncoding": "base64",
+            "contentMediaType": "image/png",
+            "description": "非インターレース RGBA8 PNG の標準 Base64。改行・URL・パス・全透明不可。PNG は 327680 バイト以内、矩形と同寸。",
+            "maxLength": 436908,
+            "minLength": 4,
+            "type": "string"
+          },
+          "region": {
+            "additionalProperties": false,
+            "description": "表示内の半開矩形。各辺 1～256 原稿 px。",
+            "properties": {
+              "bottom": {
+                "maximum": 32768,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "left": {
+                "maximum": 32767,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "right": {
+                "maximum": 32768,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "top": {
+                "maximum": 32767,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "bottom",
+              "left",
+              "right",
+              "top"
+            ],
+            "type": "object"
+          },
+          "target": {
+            "additionalProperties": false,
+            "description": "live.state が返した共有範囲、文書 ID、版、選択層 ID の組。",
+            "properties": {
+              "document": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "layer": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "revision": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scope": {
+                "description": "共有ごとに変わる照合用 ID。接続 ID とは別。",
+                "maxLength": 32,
+                "minLength": 32,
+                "type": "string"
+              }
+            },
+            "required": [
+              "document",
+              "layer",
+              "revision",
+              "scope"
+            ],
+            "type": "object"
+          },
+          "width": {
+            "maximum": 256,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "encoding",
+          "height",
+          "mimeType",
+          "png",
+          "region",
+          "target",
+          "width"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "automaticRetry": false,
+        "errors": [
+          "session_unavailable",
+          "busy",
+          "unsupported_field",
+          "invalid_type",
+          "input_limit",
+          "missing_field",
+          "out_of_range",
+          "stale_target",
+          "outside_view",
+          "work_limit",
+          "invalid_png",
+          "empty_image",
+          "pending_proposal",
+          "invalid_state"
+        ],
+        "example": {
+          "args": {
+            "ifTarget": {
+              "document": 1,
+              "layer": 1,
+              "revision": 0,
+              "scope": "00000000000000000000000000000000"
+            },
+            "png": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAAXNSR0IArs4c6QAAAB1JREFUeAEBEgDt/wDoUCD/AAAAAAAPbvCAHrR4/zRpBo4FoaGVAAAAAElFTkSuQmCC",
+            "region": {
+              "bottom": 541,
+              "left": 959,
+              "right": 961,
+              "top": 539
+            }
+          },
+          "op": "live.propose",
+          "version": 1
+        },
+        "history": "ツールは履歴を変更しない。GUI での採用は 1 回の Undo で取消可能。",
+        "permission": "Studio でこの原稿のローカル共有を明示的に許可",
+        "precondition": "原稿に戻り、ペンを離す。live.state の target 全体が一致すること。",
+        "recovery": "busy なら離筆してカードを閉じる。stale_target なら状態を再取得し、内容を再確認する。通信が途切れたら Studio の共有と提案の状態を確認し、無条件に再送しない。",
+        "version": 1
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "指定矩形に同寸の RGBA8 PNG を新規層として提案する。GUI で本人が比較・採用するまで原稿と履歴は不変。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "ifTarget": {
+            "additionalProperties": false,
+            "description": "live.state が返した共有範囲、文書 ID、版、選択層 ID の組。",
+            "properties": {
+              "document": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "layer": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "revision": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scope": {
+                "description": "共有ごとに変わる照合用 ID。接続 ID とは別。",
+                "maxLength": 32,
+                "minLength": 32,
+                "type": "string"
+              }
+            },
+            "required": [
+              "document",
+              "layer",
+              "revision",
+              "scope"
+            ],
+            "type": "object"
+          },
+          "png": {
+            "contentEncoding": "base64",
+            "contentMediaType": "image/png",
+            "description": "非インターレース RGBA8 PNG の標準 Base64。改行・URL・パス・全透明不可。PNG は 327680 バイト以内、矩形と同寸。",
+            "maxLength": 436908,
+            "minLength": 4,
+            "type": "string"
+          },
+          "region": {
+            "additionalProperties": false,
+            "description": "表示内の半開矩形。各辺 1～256 原稿 px。",
+            "properties": {
+              "bottom": {
+                "maximum": 32768,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "left": {
+                "maximum": 32767,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "right": {
+                "maximum": 32768,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "top": {
+                "maximum": 32767,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "bottom",
+              "left",
+              "right",
+              "top"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "ifTarget",
+          "png",
+          "region"
+        ],
+        "type": "object"
+      },
+      "name": "live.propose",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "proposal": {
+            "description": "同じ共有の live.propose が発行した提案番号。",
+            "maximum": 18446744073709551615,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "region": {
+            "additionalProperties": false,
+            "description": "表示内の半開矩形。各辺 1～256 原稿 px。",
+            "properties": {
+              "bottom": {
+                "maximum": 32768,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "left": {
+                "maximum": 32767,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "right": {
+                "maximum": 32768,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "top": {
+                "maximum": 32767,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "bottom",
+              "left",
+              "right",
+              "top"
+            ],
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "pending"
+            ],
+            "type": "string"
+          },
+          "target": {
+            "additionalProperties": false,
+            "description": "live.state が返した共有範囲、文書 ID、版、選択層 ID の組。",
+            "properties": {
+              "document": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "layer": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "revision": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scope": {
+                "description": "共有ごとに変わる照合用 ID。接続 ID とは別。",
+                "maxLength": 32,
+                "minLength": 32,
+                "type": "string"
+              }
+            },
+            "required": [
+              "document",
+              "layer",
+              "revision",
+              "scope"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "proposal",
+          "region",
+          "status",
+          "target"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "automaticRetry": false,
+        "errors": [
+          "session_unavailable",
+          "busy",
+          "unsupported_field",
+          "invalid_type",
+          "input_limit",
+          "missing_field",
+          "out_of_range",
+          "stale_target",
+          "stale_proposal"
+        ],
+        "example": {
+          "args": {
+            "ifTarget": {
+              "document": 1,
+              "layer": 1,
+              "revision": 0,
+              "scope": "00000000000000000000000000000000"
+            },
+            "proposal": 1
+          },
+          "op": "live.cancel",
+          "version": 1
+        },
+        "history": "ツールは履歴を変更しない。GUI での採用は 1 回の Undo で取消可能。",
+        "permission": "Studio でこの原稿のローカル共有を明示的に許可",
+        "precondition": "原稿に戻り、ペンを離す。live.state の target 全体が一致すること。",
+        "recovery": "busy なら離筆してカードを閉じる。stale_target なら状態を再取得し、内容を再確認する。通信が途切れたら Studio の共有と提案の状態を確認し、無条件に再送しない。",
+        "version": 1
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "同じ版の未採用提案を番号で取り下げる。手描き、採用済みの層、外部依頼には作用しない。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "ifTarget": {
+            "additionalProperties": false,
+            "description": "live.state が返した共有範囲、文書 ID、版、選択層 ID の組。",
+            "properties": {
+              "document": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "layer": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "revision": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scope": {
+                "description": "共有ごとに変わる照合用 ID。接続 ID とは別。",
+                "maxLength": 32,
+                "minLength": 32,
+                "type": "string"
+              }
+            },
+            "required": [
+              "document",
+              "layer",
+              "revision",
+              "scope"
+            ],
+            "type": "object"
+          },
+          "proposal": {
+            "description": "同じ共有の live.propose が発行した提案番号。",
+            "maximum": 18446744073709551615,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ifTarget",
+          "proposal"
+        ],
+        "type": "object"
+      },
+      "name": "live.cancel",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "proposal": {
+            "description": "同じ共有の live.propose が発行した提案番号。",
+            "maximum": 18446744073709551615,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "target": {
+            "additionalProperties": false,
+            "description": "live.state が返した共有範囲、文書 ID、版、選択層 ID の組。",
+            "properties": {
+              "document": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "layer": {
+                "maximum": 18446744073709551615,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "revision": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scope": {
+                "description": "共有ごとに変わる照合用 ID。接続 ID とは別。",
+                "maxLength": 32,
+                "minLength": 32,
+                "type": "string"
+              }
+            },
+            "required": [
+              "document",
+              "layer",
+              "revision",
+              "scope"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "proposal",
+          "status",
+          "target"
+        ],
+        "type": "object"
+      }
+    }
+  ],
+  "version": 1
+}

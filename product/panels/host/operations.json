@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "entry": "gui::App::dock_json",
+  "transport": "in_process",
+  "read_only": ["dock.describe", "dock.inspect"],
+  "requires_expected": [
+    "dock.open", "dock.close", "dock.select", "dock.width",
+    "dock.reset", "dock.restore", "dock.activate"
+  ],
+  "units": {
+    "width_dip": "96 DPI 換算の希望幅。整数 240〜480",
+    "bounds": "クライアントの実画素 [x, y, 幅, 高さ]。右端と下端は範囲外",
+    "radius_px": "パネルで共有する半径。原稿の画素単位",
+    "ink_radius_px": "原稿で実際に使う半径。radius_applied が false なら共有値と異なる",
+    "ink_format": "現在の原稿。単色層のみなら gray16、非表示や描画中を含めカラー層があれば rgba16",
+    "foreground": "次の一筆の前景色。線形 sRGB 乗算済み RGBA16",
+    "pickup": "0〜65535。wet が有効なとき選択層の着筆前の色を入力中心で拾う割合",
+    "deposit": "0〜65535。通常・混色の両方で塗布量を指定。0 なら描かない",
+    "stabilization": "原稿の手ぶれ補正。整数 0〜100、初期値 0 でオフ。ブラシと消しゴムの次の一筆に適用",
+    "pressure_enabled": "原稿の筆圧による濃度変化。見本の模擬筆圧とは独立",
+    "density_percent": "原稿のブラシ濃度。1〜100、消しゴムは常に 100"
+  },
+  "rules": [
+    "変更前に dock.inspect を呼び、target を expected に渡す。origin は呼び出し側が決める。",
+    "state は表示設定のみ。panel は panels 内の名前。未登録の構成では null。dock.restore は同じ構造の state を受け取る。",
+    "dock.reset は閉じた状態、幅 320 DIP、先頭タブに戻す。dock.select と dock.activate は開いているときだけ使える。",
+    "dock.activate には inspect の controls 内にある最新の invoke をそのまま渡す。id はパネル内の値。app_id は照会用。",
+    "epoch は表示の更新で変わる。再描画、タブ切替や操作の後は dock.inspect で新しい invoke を取得する。",
+    "busy は操作の終了後に手動で再試行。stale は再照会。invalid は指定を確認する。自動再実行はしない。"
+  ],
+  "examples": [
+    {"version":1,"op":"dock.inspect"},
+    {"version":1,"op":"dock.open","expected":{"document":1,"revision":0,"layer":1}},
+    {"version":1,"op":"dock.width","width_dip":280,"expected":{"document":1,"revision":0,"layer":1}},
+    {"version":1,"op":"dock.close","expected":{"document":1,"revision":0,"layer":1}},
+    {"version":1,"op":"dock.restore","state":{"open":false,"width_dip":304,"panel":null},"expected":{"document":1,"revision":0,"layer":1}},
+    {"version":1,"op":"dock.reset","expected":{"document":1,"revision":0,"layer":1}}
+  ],
+  "when_brush_is_available_and_open": [
+    {"version":1,"op":"dock.select","panel":"brush","expected":{"document":1,"revision":0,"layer":1}},
+    {"version":1,"op":"dock.inspect"}
+  ],
+  "dock.activate": {"example_from":"dock.inspect.controls[].invoke","event":"Activate"}
+}

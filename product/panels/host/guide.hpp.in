@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+#include <string_view>
+namespace slopigment::studio::dockui {
+inline constexpr std::string_view guide=R"dock_guide(@dock_guide@)dock_guide";
+}

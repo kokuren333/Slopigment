@@ -1,0 +1,188 @@
+{
+  "license": "Apache-2.0",
+  "version": 1,
+  "entry": "Sheet::invoke",
+  "host": {
+    "live": "Target",
+    "origin": ["Human", "Assistant", "Automation"],
+    "access": ["Read", "Edit"],
+    "drawing": "bool",
+    "locked": "bool"
+  },
+  "request": {
+    "version": 1,
+    "expected": "Target",
+    "shot": "nonzero_u64",
+    "revision": "sheet_revision",
+    "operation": "operation_id",
+    "args": "typed_arguments"
+  },
+  "reply": {
+    "error": "error_id",
+    "revision": "sheet_revision",
+    "undo": "steps",
+    "redo": "steps",
+    "changed": "bool",
+    "value": "operation_result_or_null"
+  },
+  "units": {
+    "Target": {"document": "nonzero_u64", "revision": "document_revision_u64", "layer": "stable_nonzero_LayerId"},
+    "sheet_revision": {"type": "u64", "initial": 0, "advance_on": ["commit", "undo", "redo"]},
+    "frame": {"type": "u32", "origin": 1, "scope": "shot", "end": "inclusive"},
+    "sequence_frame": {"type": "u32", "origin": 1, "scope": "storyboard", "end": "inclusive"},
+    "range": {"first": "sequence_frame", "last": "sequence_frame", "rate": "fps", "max_frames": 4096},
+    "fps": {"numerator": "u32", "denominator": "u32", "component_max": 1000000, "min": 1, "max": 1000, "default": [24, 1]},
+    "count": {"type": "u32", "unit": "frames", "min": 1},
+    "drawing": "immutable_nonzero_u64_on_layer",
+    "point": {"x": "i32_px", "y": "i32_px", "space": "document"},
+    "cue": {"position": "point", "width_q8": "1..65535 in 1/256 px"},
+    "align": {"left": "point", "right": "point", "destination": "point"},
+    "reference": {"frame": "frame", "drawing": "drawing", "dx_px": "i64_px", "dy_px": "i64_px"},
+    "run": {"first": "frame", "count": "count", "kind": ["Missing", "Blank", "Key", "Inbetween", "Manual"], "drawing": "drawing_or_zero", "source": "frame_or_zero"},
+    "clock": {"choices": ["Shot", "Sequence"], "default": "Shot", "interval": "[start,end)"},
+    "slot": {"kind": ["Missing", "Blank", "Key", "Inbetween", "Manual", "Hold"], "drawing": "drawing_or_zero", "source": "frame_or_zero", "cue": "cue_or_null"}
+  },
+  "history": {
+    "max_steps": 64,
+    "commit": "変更したときだけ1件追加し、やり直し履歴を破棄する。",
+    "undo": "直前の確定前に戻す。作成も取り消せる。",
+    "redo": "取り消した状態を再適用する。",
+    "none": "参照だけを行う。",
+    "unchanged": "拒否、参照、同一状態への設定では版も両履歴も維持する。"
+  },
+  "errors": {
+    "ok": "changed と value を確認する。",
+    "unsupported": "操作の版を確認する。",
+    "invalid_target": "文書、作画層、カットの有効な識別子を指定する。",
+    "stale": "現在の対象と両方の版を取得し直し、変更範囲を再確認する。",
+    "denied": "ホストが渡した操作権限と入力元を確認する。",
+    "busy": "描画の終了後に版を再確認する。",
+    "locked": "作画層の保護状態を確認する。",
+    "no_sheet": "対象カットの表を作るか、作成の取消をやり直す。",
+    "already_exists": "現在の表を照会する。",
+    "invalid_range": "カット内番号、開始位置、終端、保持数を確認する。",
+    "invalid_rate": "有効な整数の分子と分母で fps を指定する。",
+    "invalid_drawing": "作画の有無を確認する。静止と単コマの両端は同じ作画にする。",
+    "invalid_cell": "指定行の種別と保持元を確認する。",
+    "protected": "原画、手修正、保持、空セル、作画指示の位置を確認する。",
+    "invalid_interval": "隣り合う原画を順に選ぶ。尺変更では保持を途中で分断しない。",
+    "invalid_timing": "開始位置の昇順、保持数の合計、作画数、時計の指定を確認する。",
+    "invalid_guide": "線幅は正の値を指定する。削除には null を使う。",
+    "invalid_binding": "各行に重複しない既存のスプライトフレームを指定する。",
+    "no_history": "undo と redo の件数を確認する。",
+    "limit": "カット長、版の上限、利用可能なメモリを確認する。"
+  },
+  "common_errors": ["unsupported", "invalid_target", "stale", "denied", "limit"],
+  "requires_sheet_error": "no_sheet",
+  "edit_errors": ["busy", "locked"],
+  "operations": {
+    "exposure.create": {
+      "purpose_ja": "カット範囲の両端に原画を置き、指定した静止カットだけを保持で埋める。",
+      "access": "Edit", "history": "commit", "requires": "empty",
+      "args": {"range": "range", "first": "drawing", "last": "drawing", "still": "bool", "playback": ["Once", "Loop"]},
+      "defaults": {"still": false, "playback": "Once"},
+      "returns": null, "errors": ["already_exists", "invalid_range", "invalid_rate", "invalid_drawing", "invalid_timing"]
+    },
+    "exposure.cell.set": {
+      "purpose_ja": "選んだ行だけを割り当てる。未作画と非表示は作画番号を0にする。",
+      "access": "Edit", "history": "commit", "requires": "sheet",
+      "args": {"frame": "frame", "kind": ["Missing", "Blank", "Key", "Inbetween", "Manual"], "drawing": "drawing_or_zero"},
+      "returns": null, "errors": ["invalid_range", "invalid_cell", "invalid_drawing", "protected"]
+    },
+    "exposure.hold": {
+      "purpose_ja": "元の作画を含む新しい範囲を指定する。短縮で外れた行は未作画に戻す。",
+      "access": "Edit", "history": "commit", "requires": "sheet",
+      "args": {"anchor": "frame", "first": "frame", "count": "count"},
+      "returns": null, "errors": ["invalid_range", "invalid_cell", "protected"]
+    },
+    "exposure.retime": {
+      "purpose_ja": "選択区間の作画順を保ち、各作画の表示コマ数か最初の表示行で配分する。",
+      "access": "Edit", "history": "commit", "requires": "sheet",
+      "args": {"first": "frame", "last": "frame", "notation": ["Counts", "Starts"], "values": {"Counts": "count[]", "Starts": "frame[]"}},
+      "returns": null, "errors": ["invalid_range", "invalid_interval", "invalid_timing", "protected"]
+    },
+    "exposure.conform": {
+      "purpose_ja": "コンテ上の配置と速度を更新し、尺変更では末尾原画を移す。既存の作業は切り捨てない。",
+      "access": "Edit", "history": "commit", "requires": "sheet",
+      "args": {"range": "range"},
+      "returns": null, "errors": ["invalid_range", "invalid_rate", "protected"]
+    },
+    "exposure.cue.set": {
+      "purpose_ja": "作画確認用の線幅メモを付ける。null で取り除く。",
+      "access": "Edit", "history": "commit", "requires": "sheet",
+      "args": {"frame": "frame", "cue": "cue_or_null"},
+      "returns": null, "errors": ["invalid_range", "invalid_guide", "protected"]
+    },
+    "exposure.undo": {
+      "purpose_ja": "一操作を取り消す。",
+      "access": "Edit", "history": "undo", "requires": "undo_available",
+      "args": {}, "returns": null, "errors": ["no_history"]
+    },
+    "exposure.redo": {
+      "purpose_ja": "一操作をやり直す。",
+      "access": "Edit", "history": "redo", "requires": "redo_available",
+      "args": {}, "returns": null, "errors": ["no_history"]
+    },
+    "exposure.inspect": {
+      "purpose_ja": "全行の種別、作画参照、保持元、作画指示を照会する。",
+      "access": "Read", "history": "none", "requires": "sheet",
+      "args": {}, "returns": {"range": "range", "still": "bool", "playback": ["Once", "Loop"], "rows": "slot[]"}, "errors": []
+    },
+    "exposure.timing": {
+      "purpose_ja": "各露出の開始行とコマ数を併記する。別の作画行で同じ絵を使っても統合しない。",
+      "access": "Read", "history": "none", "requires": "sheet",
+      "args": {}, "returns": "run[]", "errors": []
+    },
+    "exposure.gaps": {
+      "purpose_ja": "隣り合う原画の間で未作画の行だけを列挙する。",
+      "access": "Read", "history": "none", "requires": "sheet",
+      "args": {"left": "frame", "right": "frame"},
+      "returns": "frame[]", "errors": ["invalid_range", "invalid_interval"]
+    },
+    "exposure.references": {
+      "purpose_ja": "前後の原画を探し、指定時だけ各目印を基準位置へ重ねる移動量を返す。",
+      "access": "Read", "history": "none", "requires": "sheet",
+      "args": {"frame": "frame", "align": "align_or_null"}, "defaults": {"align": null},
+      "returns": {"left": "reference", "right": "reference", "cue": "cue_or_null"},
+      "errors": ["invalid_range", "invalid_cell"]
+    },
+    "exposure.sample": {
+      "purpose_ja": "経過時刻の露出を返す。全体時計ではカット外を拒否する。",
+      "access": "Read", "history": "none", "requires": "sheet",
+      "args": {"elapsed_us": "u64_microseconds", "clock": "clock"},
+      "returns": {"local": "frame", "sequence": "sequence_frame", "slot": "slot"},
+      "errors": ["invalid_range", "invalid_timing"]
+    },
+    "exposure.sprite_plan": {
+      "purpose_ja": "各行に対応するスプライトの表示時間、保持参照、未作画、非表示を返す。",
+      "access": "Read", "history": "none", "requires": "sheet",
+      "args": {"frames": "sprite.FrameId[]", "clock": "clock"},
+      "returns": {"start_ms": "u64_ms", "times": "sprite.Exposure[]", "holds": "sprite.Hold[]", "missing": "sprite.FrameId[]", "blank": "sprite.FrameId[]"},
+      "errors": ["invalid_binding", "invalid_timing"]
+    }
+  },
+  "example": {
+    "expected": {"document": 73, "revision": 8, "layer": 29},
+    "shot": 67,
+    "steps": [
+      {"revision": 0, "operation": "exposure.create", "args": {"range": {"first": 31, "last": 38, "rate": {"numerator": 25, "denominator": 1}}, "first": 480, "last": 64}, "expect": {"revision": 1}},
+      {"revision": 1, "operation": "exposure.cell.set", "args": {"frame": 4, "kind": "Inbetween", "drawing": 93}, "expect": {"revision": 2}},
+      {"revision": 2, "operation": "exposure.hold", "args": {"anchor": 1, "first": 1, "count": 2}, "expect": {"revision": 3}},
+      {"revision": 3, "operation": "exposure.cue.set", "args": {"frame": 5, "cue": {"position": {"x": 18, "y": 47}, "width_q8": 320}}, "expect": {"revision": 4}},
+      {"revision": 4, "operation": "exposure.references", "args": {"frame": 5, "align": {"left": {"x": 8, "y": 10}, "right": {"x": 61, "y": 41}, "destination": {"x": 26, "y": 17}}}, "expect": {"revision": 4, "left_dx_px": 18, "right_dy_px": -24, "width_q8": 320}},
+      {"revision": 4, "operation": "exposure.gaps", "args": {"left": 1, "right": 8}, "expect": {"revision": 4, "frames": [3, 5, 6, 7]}},
+      {"revision": 4, "operation": "exposure.cell.set", "args": {"frame": 5, "kind": "Inbetween", "drawing": 95}, "expect": {"revision": 5}},
+      {"revision": 5, "operation": "exposure.retime", "args": {"first": 1, "last": 8, "notation": "Counts", "values": [3, 1, 2, 2]}, "expect": {"revision": 6}},
+      {"revision": 6, "operation": "exposure.retime", "args": {"first": 1, "last": 8, "notation": "Starts", "values": [1, 4, 5, 7]}, "expect": {"revision": 6, "changed": false}},
+      {"revision": 6, "operation": "exposure.timing", "args": {}, "expect": {"revision": 6, "firsts": [1, 4, 5, 7], "counts": [3, 1, 2, 2]}},
+      {"revision": 6, "operation": "exposure.sample", "args": {"elapsed_us": 120000, "clock": "Shot"}, "expect": {"revision": 6, "local": 4, "drawing": 93}},
+      {"revision": 6, "operation": "exposure.sprite_plan", "args": {"frames": [51, 52, 53, 54, 55, 56, 57, 58], "clock": "Sequence"}, "expect": {"revision": 6, "start_ms": 1200, "total_ms": 320, "holds": 4}},
+      {"revision": 6, "operation": "exposure.conform", "args": {"range": {"first": 32, "last": 39, "rate": {"numerator": 25, "denominator": 1}}}, "expect": {"revision": 7}},
+      {"revision": 7, "operation": "exposure.undo", "args": {}, "expect": {"revision": 8, "undo": 6, "redo": 1}},
+      {"revision": 7, "operation": "exposure.redo", "args": {}, "expect": {"revision": 8, "error": "stale", "undo": 6, "redo": 1}},
+      {"revision": 8, "operation": "exposure.cell.set", "args": {"frame": 1, "kind": "Blank", "drawing": 0}, "expect": {"revision": 8, "error": "protected", "undo": 6, "redo": 1}},
+      {"revision": 8, "operation": "exposure.redo", "args": {}, "expect": {"revision": 9, "undo": 7, "redo": 0}},
+      {"revision": 9, "operation": "exposure.inspect", "args": {}, "expect": {"revision": 9, "first": 32, "drawings": [480, 480, 480, 93, 95, 95, 64, 64]}}
+    ]
+  }
+}

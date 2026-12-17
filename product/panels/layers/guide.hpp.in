@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+namespace slopigment::studio::dockui::layers {
+inline constexpr unsigned guide_version = @layers_version@;
+inline constexpr std::string_view guide = R"layer_ops(@layers_guide@)layer_ops";
+}

@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+# Keep the stdio proxy independent of the GUI, provider and storage services.
+add_library(sharedsession_transport STATIC transport.cpp tools.cpp client.cpp)
+target_link_libraries(sharedsession_transport PUBLIC studio_png assistant_schema Threads::Threads)
+if(WIN32)
+    target_sources(sharedsession_transport PRIVATE "${PROJECT_SOURCE_DIR}/platform/sharedsession/windows.cpp")
+    target_link_libraries(sharedsession_transport PRIVATE advapi32 bcrypt)
+else()
+    target_sources(sharedsession_transport PRIVATE "${PROJECT_SOURCE_DIR}/platform/sharedsession/posix.cpp")
+endif()
+target_compile_features(sharedsession_transport PUBLIC cxx_std_20)
+if(NOT MSVC)
+    target_compile_options(sharedsession_transport PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+target_compile_definitions(assistant_core PRIVATE SLOPIGMENT_SHAREDSESSION=1)
+target_compile_definitions(slopigment_assistant PRIVATE SLOPIGMENT_SHAREDSESSION=1)
+target_link_libraries(assistant_core PRIVATE sharedsession_transport)
+target_link_libraries(slopigment_assistant PRIVATE sharedsession_transport)
+target_sources(product_gui PRIVATE server.cpp request.cpp studio.cpp)
+target_link_libraries(product_gui PUBLIC sharedsession_transport)
+target_compile_definitions(product_gui PRIVATE SLOPIGMENT_SHAREDSESSION=1)
+# A production build may omit the optional pigment experiment and dock.
+# It still needs the existing color renderer to display accepted layers.
+if(NOT TARGET panel_host AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../generationui/CMakeLists.txt")
+    target_sources(product_workbench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../livepaint/display.cpp")
+    target_compile_definitions(product_workbench PUBLIC SLOPIGMENT_LIVEPAINT_DISPLAY=1)
+    target_link_libraries(product_workbench PUBLIC studio_integration studio_color)
+endif()
+
+if(BUILD_TESTING)
+    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+    add_executable(image_sharedsession_test test.cpp fixture.cpp)
+    target_link_libraries(image_sharedsession_test PRIVATE product_gui)
+    add_dependencies(image_sharedsession_test slopigment_assistant)
+    if(NOT MSVC)
+        target_compile_options(image_sharedsession_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME image_sharedsession COMMAND image_sharedsession_test)
+    add_test(NAME image_sharedsession_e2e COMMAND "${Python3_EXECUTABLE}" -I -B -S
+        "${CMAKE_CURRENT_SOURCE_DIR}/e2e.py" "$<TARGET_FILE:image_sharedsession_test>"
+        "$<TARGET_FILE:slopigment_assistant>")
+    set(shared_tests image_sharedsession image_sharedsession_e2e)
+    if(TARGET panel_host)
+        target_sources(image_sharedsession_test PRIVATE workflow_test.cpp)
+        target_compile_definitions(image_sharedsession_test PRIVATE STUDIO_WORKFLOW_TEST=1)
+        add_test(NAME image_studio_e2e COMMAND "${Python3_EXECUTABLE}" -I -B -S
+            "${CMAKE_CURRENT_SOURCE_DIR}/workflow_test.py" "$<TARGET_FILE:image_sharedsession_test>"
+            "$<TARGET_FILE:slopigment_assistant>")
+        list(APPEND shared_tests image_studio_e2e)
+    endif()
+    foreach(test IN LISTS shared_tests)
+        set(dir "${CMAKE_CURRENT_BINARY_DIR}/${test}-runtime")
+        file(MAKE_DIRECTORY "${dir}")
+        if(UNIX)
+            file(CHMOD "${dir}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+        endif()
+        set_tests_properties(${test} PROPERTIES TIMEOUT 90
+            ENVIRONMENT "XDG_RUNTIME_DIR=${dir};TMPDIR=${dir};TEMP=${dir};TMP=${dir}")
+    endforeach()
+endif()
