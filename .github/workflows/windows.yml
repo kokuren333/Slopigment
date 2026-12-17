@@ -26,7 +26,7 @@ jobs:
         run: cmake --build build --config Release --parallel 4
       - name: Check offline workflows
         run: |
-          $required = @('ink_preview','image_colorproject','image_appclick','creative_flow','creative_ui','creative_e2e')
+          $required = @('ink_preview','image_colorproject','image_appclick','creative_flow','creative_ui','creative_e2e','stroke','studio_core','image_chroma','image_livepaint','studio_aiink','studio_aiprovider')
           $tests = ctest --test-dir build -C Release --show-only=json-v1 | ConvertFrom-Json
           foreach ($id in $required) {
             $t = @($tests.tests | Where-Object { $_.name -eq $id })

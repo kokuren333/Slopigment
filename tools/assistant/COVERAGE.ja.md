@@ -11,6 +11,8 @@ M1 で、共通 GUI の Studio・単体画面と SLPJ 対応のオフライン�
 
 実原稿の **編集 → 筆圧で線幅を変える**（BR-01a）は初期値オフ。濃度の筆圧反映とは独立して、ブラシと消しゴムに適用します。助手の筆跡は固定幅です。既存の GUI 254 件と、この 1 件の未接続を分けて検査します。
 
+筆先の形（`Brush.shape`）と紙目の強さ（`Brush.grain`）は Studio の描画設定です。単体助手の CLI・MCP は丸型・紙目なしのままで、設定 2 件を未接続として集計します。制作パネル内の操作は [ブラシの操作定義](../../product/panels/brush/operations.json) を参照してください。
+
 ## 分母と照合
 
 1. [action_contract.hpp](../../product/gui/action_contract.hpp) と [studio_actions.hpp](../../product/gui/studio_actions.hpp) が GUI の入口、操作 ID、入力パス、値、公開範囲を定義します。App::actions() は表示中の部品と有効状態を返します。層の行は表示番号が変わっても層 ID で追跡します。
@@ -25,12 +27,12 @@ M1 で、共通 GUI の Studio・単体画面と SLPJ 対応のオフライン�
 | `packet` | 20 | 19 | 1 | 0 | PointerInput 10、PacketStamp 3、InkEvent 3、Sample 4 |
 | `value` | 13 | 10 | 1 | 2 | Source、Action、Event の列挙値 |
 | `native` | 7 | 0 | 5 | 2 | Win32 のペン情報で読み出すメンバー |
-| `settings` | 14 | 9 | 5 | 0 | Brush、TrialDevice、PressureCurve、Target、SessionOptions |
+| `settings` | 16 | 9 | 5 | 2 | Brush、TrialDevice、PressureCurve、Target、SessionOptions |
 | `host` | 15 | 5 | 0 | 10 | desktop の Action。結果コードも残す |
 | `session` | 31 | 22 | 5 | 4 | Session のコンストラクタと公開メソッド |
 | `requested_input` | 10 | 0 | 1 | 9 | 要求文書から別途抽出した入力 |
 | `requested_operation` | 11 | 0 | 2 | 9 | 保存・再読込のメモリ操作を含む制作機能 |
-| `all` | 376 | 136 | 59 | 181 | 由来の異なる項目の合計 |
+| `all` | 378 | 136 | 59 | 183 | 由来の異なる項目の合計 |
 
 ### GUI の内訳
 

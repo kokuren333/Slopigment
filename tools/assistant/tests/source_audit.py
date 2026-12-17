@@ -408,8 +408,17 @@ def audit(p):
     assert Counter(gui[k]["status"] for k in legacy) == dict(bound=51, partial=16, unbound=20)
     assert {k for k in legacy if k.startswith("preview.") and gui[k]["status"] == "unbound"} == {
         "preview."+s for s in "pixelPanels fullLayer center topic1 topic2 topic3 model draft confirm poll close".split()}
+    # New Studio-only tip fields are not new standalone CLI or MCP bindings.
+    # Check the original 14 brush/input settings independently of those gaps.
+    tips = {"slopigment.Brush.shape", "slopigment.Brush.grain"}
+    settings = {k: r for k, r in rows.items() if r["kind"] == "settings"}
+    assert all(settings[k]["status"] == "unbound" and settings[k]["gap"]
+               and not settings[k]["bindings"] for k in tips)
+    assert counts["settings"] == dict(total=16, bound=9, partial=5, unbound=2)
+    previous_settings = Counter(r["status"] for k, r in settings.items() if k not in tips)
+    previous_groups = {"gui": old_counts, "settings": previous_settings}
     for kind, expected in baseline.items():
-        group = old_counts if kind == "gui" else counts[kind]
+        group = previous_groups.get(kind, counts[kind])
         assert tuple(group[key] for key in ("bound", "partial", "unbound")) == expected, kind
     assert {k for k in added if gui[k]["status"]=="partial"} == {"preview.openFile"}
     for key, op in {"api.Session.SessionRaster":"project.open", "product.reload":"project.open",
@@ -462,8 +471,8 @@ def audit(p):
     assert len(original) == 254 and Counter(r["access"] for r in original.values()) == dict(
         bound=71, partial=39, gui_only=89, unsupported=51, reserved=4)
     assert counts["gui"] == dict(total=255, bound=71, partial=39, unbound=145)
-    assert counts["all"] == dict(total=376, bound=136, partial=59, unbound=181)
-    assert len(rows) == 376 and len(ops) == 45
+    assert counts["all"] == dict(total=378, bound=136, partial=59, unbound=183)
+    assert len(rows) == 378 and len(ops) == 45
     gaps = [k for k, r in rows.items() if r["status"] == "unbound"]
     # Even a bound source ID must use its operation and pass that schema.
     sources = list(rows)

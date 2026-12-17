@@ -63,7 +63,9 @@ class ColorStroke {
 
         Working(int w, int h, Brush tip, BrushPaint value)
             : brush(tip), paint(value), load(value.foreground), mask(w, h),
-              path(mask, {tip.radius, tip.spacing}, value.width) {}
+              // Erasing needs a solid, positive mask; tint and shape are
+              // applied only to painting, never to the eraser.
+              path(mask, tip.eraser ? Brush{tip.radius, tip.spacing} : tip, value.width) {}
         bool wet() const { return !brush.eraser && paint.wet && paint.pickup; }
     };
     // Includes room for both maps and a possible coverage backup after a gap.
@@ -213,7 +215,7 @@ public:
             }
             // Preserve pickup's existing density response when only the width varies.
             const auto opacity = w.paint.width.enabled ?
-                w.paint.width.opacity(sample.pressure) : sample.pressure;
+                w.paint.width.opacity(sample.pressure, w.brush.shape) : sample.pressure;
             if (opacity > w.peak_pressure) {
                 const auto* tile = original({sample.x - sample.x % side, sample.y - sample.y % side});
                 w.load = pickup(w.before_tap, read(tile, ink, sample.x, sample.y),

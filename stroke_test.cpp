@@ -114,6 +114,122 @@ void pressure_width() {
     CHECK(c.alpha(60, 37) == 1 && !c.alpha(60, 39));
 }
 
+void expressive_tips() {
+    Canvas soft(129, 129), flat(129, 129), paper(129, 129), half(129, 129);
+    const Sample mark{64, 64, 65535, true};
+    const Brush pencil{12, 1, false, TipShape::Round, 100};
+    Stroke spray(soft, {12, 1, false, TipShape::Soft});
+    spray.append(mark);
+    CHECK(soft.alpha(64, 64) == 65535 && soft.alpha(77, 64) == 0);
+    // A soft tip has no opaque plateau. Check both sides of a tile seam.
+    for (int i = 1; i <= 12; ++i) {
+        CHECK(soft.alpha(64 + i, 64) < soft.alpha(63 + i, 64));
+        CHECK(soft.alpha(64 + i, 64) == soft.alpha(64, 64 - i));
+    }
+    Stroke chisel(flat, {12, 1, false, TipShape::Flat});
+    chisel.append(mark);
+    CHECK(flat.alpha(75, 67) == 65535 && flat.alpha(64, 69) == 0);
+    CHECK(flat.alpha(64, 68) == 32768 && flat.alpha(76, 68) == 16384);
+    Stroke textured(paper, pencil), lighter(half, {12, 1, false, TipShape::Round, 50});
+    textured.append(mark);
+    lighter.append(mark);
+    const Canvas first = paper;
+    textured.append({63, 64, 65535, true});
+    textured.append(mark);
+    unsigned low = 65535, high = 0;
+    for (int y = 58; y <= 70; ++y) {
+        for (int x = 58; x <= 70; ++x) {
+            const unsigned a = first.alpha(x, y);
+            low = std::min(low, a);
+            high = std::max(high, a);
+            CHECK(paper.alpha(x, y) == a); // no noise build-up as the nib moves
+            CHECK(half.alpha(x, y) >= a && half.alpha(x, y) >= 32767);
+        }
+    }
+    CHECK(low < 10000 && high > 55000);
+    textured.cancel();
+    CHECK(!paper.tile_count());
+
+    for (auto shape : {TipShape::Round, TipShape::Soft, TipShape::Flat}) {
+        Canvas edge(1, 1);
+        Stroke large(edge, {1024, 0, false, shape, 100});
+        large.append({0, 0, 1, true});
+        CHECK(edge.alpha(0, 0) == 1);
+        large.cancel();
+        CHECK(!edge.tile_count() && !large.active());
+        Canvas erase(129, 129);
+        erase.dab(mark, 16);
+        Stroke eraser(erase, {12, 0, true, shape, 100});
+        eraser.append(mark);
+        CHECK(!erase.alpha(64, 64) && !erase.alpha(64, 74));
+        eraser.cancel();
+        CHECK(erase.alpha(64, 74) == 65535);
+    }
+    CHECK(rejects([&] { Stroke bad(soft, {1, 0, false, TipShape::Round, 101}); }));
+    CHECK(rejects([&] { Stroke bad(soft, {1, 0, false, static_cast<TipShape>(255)}); }));
+}
+
+void ink_dynamics() {
+    const Brush fine{2, 0, false, TipShape::Ink};
+    const Brush broad{6, 0, false, TipShape::Ink};
+    const WidthDynamics dynamic{true, true, 100}, width_only{true, false, 100};
+    const WidthDynamics opacity_only{false, true, 100}, reduced{true, true, 50};
+    CHECK(dynamic.opacity(0, TipShape::Ink) == 0);
+    CHECK(dynamic.opacity(6554, TipShape::Ink) < 6554);
+    CHECK(dynamic.opacity(32768, TipShape::Ink) > 60000);
+    CHECK(dynamic.opacity(39321, TipShape::Ink) == 65535);
+    CHECK(dynamic.opacity(65535, TipShape::Ink) == 65535);
+    CHECK(reduced.opacity(39321, TipShape::Ink) == 32767);
+    CHECK(width_only.opacity(1, TipShape::Ink) == 65535);
+    CHECK(dynamic.opacity(16384, TipShape::Round) == 16384);
+    CHECK(dynamic.opacity(16384, TipShape::Soft) == 16384);
+    CHECK(dynamic.opacity(16384, TipShape::Flat) == 16384);
+    std::uint16_t previous = 0;
+    for (unsigned p = 1; p <= 65535; ++p) {
+        const auto coverage = dynamic.opacity(static_cast<std::uint16_t>(p), TipShape::Ink);
+        CHECK(coverage >= previous);
+        previous = coverage;
+    }
+
+    // A weak dot at the smallest nib has lower edge coverage than two
+    // adjacent strong inputs. Solid opacity is independently selectable.
+    Canvas dots(129, 64);
+    Stroke thin(dots, fine, dynamic);
+    thin.append({20, 10, 3277, true});
+    CHECK(dots.alpha(20, 10) == dynamic.opacity(3277, TipShape::Ink));
+    CHECK(dots.alpha(21, 10) == 0);
+    thin.finish();
+    thin.append({40, 10, 65535, true});
+    CHECK(dots.alpha(40, 10) == 65535 && dots.alpha(42, 10) && !dots.alpha(43, 10));
+    thin.finish();
+
+    Stroke thick(dots, broad, width_only);
+    thick.append({64, 32, 16000, true});
+    thick.finish();
+    thick.append({92, 32, 17000, true});
+    thick.finish();
+    CHECK(dots.alpha(64, 32) == 65535 && dots.alpha(92, 32) == 65535);
+    CHECK(dots.alpha(66, 32) > 0 && dots.alpha(94, 32) > dots.alpha(66, 32));
+    CHECK(!dots.alpha(67, 32) && !dots.alpha(95, 32));
+
+    // Disabling width variation keeps a full-size footprint at low pressure.
+    Stroke no_width(dots, broad, opacity_only);
+    const auto mapped = opacity_only.opacity(6554, TipShape::Ink);
+    no_width.append({20, 42, mapped, true});
+    CHECK(dots.alpha(20, 42) == mapped && dots.alpha(25, 42) == mapped);
+    no_width.cancel();
+    CHECK(!dots.alpha(20, 42) && !dots.alpha(25, 42));
+
+    // Width and opacity off are pixel-identical to legacy fixed round.
+    Canvas a(129, 64), b(129, 64);
+    Stroke legacy(a, {6}), ink(b, broad);
+    const Sample trail[]{{3, 4, 65535, true}, {70, 43, 16000, true}, {128, 62, 23000, true}};
+    legacy.append(trail);
+    ink.append(trail);
+    for (int y=0; y<64; ++y)
+        for (int x=0; x<129; ++x) CHECK(a.alpha(x,y) == b.alpha(x,y));
+}
+
 void fractional_coverage() {
     // 9:12:15 triangle, five equal intervals. Check against a dense calculation
     // using distances in pixels, including the partially covered edge pixels.
@@ -258,6 +374,8 @@ int main() {
         interruptions();
         interpolation_and_phase();
         pressure_width();
+        expressive_tips();
+        ink_dynamics();
         fractional_coverage();
         batching_and_translation();
         tiles_and_cancel();

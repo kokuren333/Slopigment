@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "stroke.hpp"
 #include <algorithm>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace slopigment {
@@ -8,6 +9,17 @@ namespace {
 // Arc lengths carry 16 fractional bits. Stamp centres need only 8.
 constexpr std::int64_t unit = 65536;
 constexpr int pixel = 256;
+
+// A fixed sheet of paper: no mutable random state, frame, tile or input index.
+// Coordinates are nonnegative and fit in 15 bits. The unsigned mix wraps.
+std::uint16_t tooth(int x, int y, unsigned grain, std::uint16_t alpha) {
+    auto h = (std::uint32_t(y) << 16) | std::uint32_t(x);
+    h = (h ^ 0x165667b1u) * 0x9e3779b1u;
+    h = (h ^ (h >> 16)) * 0x85ebca77u;
+    const unsigned loss = ((h >> 16) * grain + 50u) / 100u;
+    // Keep a positive dab visible even at the lowest input pressure.
+    return static_cast<std::uint16_t>(std::max(1u, (alpha * (65535u - loss) + 32767u) / 65535u));
+}
 
 std::int64_t length(Sample a, Sample b) {
     // Validated coordinates differ by at most 32767. The sum of squares fits
@@ -40,9 +52,18 @@ void Bounds::include(Bounds other) {
     bottom = std::max(bottom, other.bottom);
 }
 
-std::uint16_t WidthDynamics::opacity(std::uint16_t pressure) const {
+std::uint16_t WidthDynamics::opacity(std::uint16_t pressure, TipShape shape) const {
     if (!pressure) return 0;
-    const unsigned level = pressure_opacity ? pressure : 65535u;
+    unsigned level = pressure_opacity ? pressure : 65535u;
+    constexpr unsigned ink_full = 39321; // 60% of 65535
+    if (pressure_opacity && shape == TipShape::Ink) {
+        // smoothstep at the ends. A pen keeps dense ink at working
+        // pressure instead of going pale along most of the line.
+        const auto p = std::uint64_t(std::min<unsigned>(pressure, ink_full));
+        constexpr auto div = std::uint64_t(ink_full) * ink_full * ink_full;
+        level = static_cast<unsigned>(
+            (p * p * (3 * ink_full - 2 * p) * 65535u + div / 2) / div);
+    }
     return static_cast<std::uint16_t>(std::max(1u, level * density / 100u));
 }
 
@@ -53,7 +74,9 @@ int WidthDynamics::spacing(Brush brush) const {
 }
 
 Stroke::Stroke(Canvas& canvas, Brush brush, WidthDynamics width)
-    : canvas_(canvas), erase_(brush.eraser), width_(width), radius_(brush.radius) {
+    : canvas_(canvas), erase_(brush.eraser), shape_(erase_ ? TipShape::Round : brush.shape),
+      grain_(erase_ ? 0 : brush.grain), width_(width), radius_(brush.radius) {
+    if (!brush.valid_tip()) throw std::invalid_argument("invalid tip shape or grain");
     if (radius_ < 1 || radius_ > Canvas::max_radius)
         throw std::invalid_argument("radius must be in 1..1024");
     if (brush.spacing < 0 || brush.spacing > radius_)
@@ -148,20 +171,29 @@ void Stroke::Edit::paint(std::size_t offset, std::size_t count, std::uint16_t al
 
 Bounds Stroke::stamp(int cx, int cy, std::uint16_t pressure) {
     int radius = radius_;
+    std::int64_t r = radius * pixel;
     if (width_.enabled) {
-        // Same positive pressure endpoints and round-half-up as brush::Dynamics.
-        // The calibrated range 1..65535 maps to 1..radius_, never to zero.
-        radius = 1 + ((radius_ - 1) * (pressure - 1) + 32767) / 65534;
-        pressure = width_.opacity(pressure);
+        if (shape_ == TipShape::Ink) {
+            // Subpixel nib lets the ends get finer than one full pixel;
+            // interpolation across the entire stroke uses the same units.
+            constexpr int fine = 90; // about 0.35 document pixels
+            r = fine + ((r - fine) * (pressure - 1) + 32767) / 65534;
+            radius = static_cast<int>((r + pixel - 1) / pixel);
+        } else {
+            // Keep the existing integer radius and rounding for other tips.
+            radius = 1 + ((radius_ - 1) * (pressure - 1) + 32767) / 65534;
+            r = radius * pixel;
+        }
+        pressure = width_.opacity(pressure, shape_);
     }
     const int x0 = (cx + pixel / 2) / pixel;
     const int y0 = (cy + pixel / 2) / pixel;
     const Bounds box{std::max(0, x0 - radius), std::max(0, y0 - radius),
                      std::min(canvas_.width_, x0 + radius + 1),
                      std::min(canvas_.height_, y0 + radius + 1)};
-    const std::int64_t r = radius * pixel;
     const auto outer = (r + pixel / 2) * (r + pixel / 2);
-    const auto inner = (r - pixel / 2) * (r - pixel / 2);
+    const auto rim = std::max<std::int64_t>(0, r - pixel / 2);
+    const auto inner = rim * rim;
     const auto band = outer - inner;
 
     // Reuse tile lookups across scanlines, without allocating empty corners.
@@ -185,7 +217,10 @@ Bounds Stroke::stamp(int cx, int cy, std::uint16_t pressure) {
                 auto& tile = tiles[static_cast<std::size_t>(x / side - first)];
                 if (!tile) tile = &edit(canvas_.key(x, y));
                 const auto offset=Canvas::offset(x,y);
-                if (!erase_) tile->paint(offset,static_cast<std::size_t>(count),src);
+                if (grain_) {
+                    for (int j = 0; j < count; ++j)
+                        tile->paint(offset + j, 1, tooth(x + j, y, grain_, src));
+                } else if (!erase_) tile->paint(offset,static_cast<std::size_t>(count),src);
                 else if (tile->before) {
                     for(int j=0;j<count;++j) {
                         auto& a=(*tile->live)[offset+j];
@@ -194,7 +229,35 @@ Bounds Stroke::stamp(int cx, int cy, std::uint16_t pressure) {
                     }
                 }
             };
+            if (shape_ == TipShape::Flat) {
+                // Fixed horizontal chisel: a third as tall as it is wide,
+                // with area coverage at the edges of the rectangular nib.
+                const auto axis = [](int delta, int extent) {
+                    return std::clamp(extent + pixel / 2 - std::abs(delta), 0, pixel);
+                };
+                const int height = axis(y * pixel - cy, std::max(pixel / 2, radius * pixel / 3));
+                if (!height) continue;
+                for (int x = box.left; x < box.right; ++x) {
+                    const int area = height * axis(x * pixel - cx, radius * pixel);
+                    const auto src = (std::int64_t(area) * pressure + unit / 2) / unit;
+                    if (src) paint(x, 1, static_cast<std::uint16_t>(src));
+                }
+                continue;
+            }
             const auto dy2 = square(y * pixel - cy);
+            if (shape_ == TipShape::Soft) {
+                // Smooth radial falloff (1 - d²/R²)². Quantize the first
+                // factor before squaring so even a radius of 1024 fits.
+                for (int x = box.left; x < box.right; ++x) {
+                    const auto weight = outer - dy2 - square(x * pixel - cx);
+                    if (weight <= 0) continue;
+                    const auto u = (weight * 65535 + outer / 2) / outer;
+                    constexpr auto full2 = 65535LL * 65535;
+                    const auto src = (u * u * pressure + full2 / 2) / full2;
+                    if (src) paint(x, 1, static_cast<std::uint16_t>(src));
+                }
+                continue;
+            }
             while (left > box.left && square((left - 1) * pixel - cx) <= inner - dy2) --left;
             while (right < box.right && square(right * pixel - cx) <= inner - dy2) ++right;
 

@@ -268,7 +268,8 @@ Result Document::ink(Target expected, InkEvent event, Brush brush, BrushPaint pa
     if (event.event == Event::Begin) {
         if (const auto status = check(expected); status != Verdict::Ready) return {status};
         if (!event.sample.contact || brush.radius < 1 || brush.radius > Canvas::max_radius ||
-            brush.spacing < 0 || brush.spacing > brush.radius || !paint.width.valid())
+            brush.spacing < 0 || brush.spacing > brush.radius ||
+            !brush.valid_tip() || !paint.width.valid())
             return {Verdict::Invalid};
         const auto p = paint.foreground;
         if (p.r > p.a || p.g > p.a || p.b > p.a) return {Verdict::Invalid};

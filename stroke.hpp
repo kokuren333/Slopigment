@@ -5,10 +5,18 @@
 #include <span>
 
 namespace slopigment {
+enum class TipShape : std::uint8_t { Round, Soft, Flat, Ink };
+
 struct Brush {
     int radius = 1;   // pixels, 1..Canvas::max_radius
     int spacing = 0;  // pixels, 1..radius, or zero for max(1, radius / 4)
     bool eraser=false;
+    TipShape shape{TipShape::Round};
+    std::uint8_t grain{}; // 0..100, fixed to document pixels; erasers stay solid
+
+    [[nodiscard]] constexpr bool valid_tip() const {
+        return shape <= TipShape::Ink && grain <= 100;
+    }
 };
 
 // Opt-in on a live, calibrated contact. Off keeps Sample::pressure as
@@ -20,7 +28,10 @@ struct WidthDynamics {
     std::uint8_t density{100}; // 1..100 percent
 
     [[nodiscard]] bool valid() const { return density >= 1 && density <= 100; }
-    [[nodiscard]] std::uint16_t opacity(std::uint16_t pressure) const;
+    // Ink gently fades at the ends but reaches full opacity at 60% pressure;
+    // other shapes keep the linear law. Off means constant density for both.
+    [[nodiscard]] std::uint16_t opacity(std::uint16_t pressure,
+                                        TipShape shape = TipShape::Round) const;
     [[nodiscard]] int spacing(Brush brush) const;
 };
 
@@ -54,6 +65,8 @@ private:
     };
     Canvas& canvas_;
     bool erase_=false;
+    TipShape shape_;
+    std::uint8_t grain_;
     WidthDynamics width_;
     int radius_;
     std::int64_t step_{}, next_{};

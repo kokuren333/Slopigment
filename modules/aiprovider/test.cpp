@@ -176,8 +176,9 @@ void review_and_pixels() {
     CHECK(r.request.target == before && r.key.provider == Provider::CodexCLI);
     CHECK(r.request.instruction == original.instruction && r.request.region->left == 1);
     CHECK(r.request.mask == original.mask && r.request.model == "pen" && r.request.effort == "deep");
-    CHECK(r.usage == Usage::Quota && r.json ==
-          R"({"instruction":"影\"\\\u000a\u0009$() | & ; 🌿","model":"pen","operation":"direct","reasoning_effort":"deep","tools":["brush","erase","new_layer"]})");
+    const std::string_view expected_json =
+        R"({"instruction":"影\"\\\u000a\u0009$() | & ; 🌿","model":"pen","operation":"direct","reasoning_effort":"deep","tools":["brush","erase","new_layer"]})";
+    CHECK(r.usage == Usage::Quota && r.json == expected_json);
     CHECK(a.dispatch(key.id + 1, approved) == Error::WrongRequest);
     CHECK(a.dispatch(key.id, {}) == Error::Consent);
     CHECK(a.dispatch(key.id, {true, false, false}) == Error::Consent);
