@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "assistant.hpp"
+#include "brush_profile.hpp"
 #include "product/panels/brush/controls.hpp"
 #ifdef SLOPIGMENT_COLORPROJECT
 #include "product/generation/api.hpp"
@@ -118,6 +119,19 @@ Json Engine::settings() const {
                   {"stabilization",stabilization},
                   {"tool",control_name(workspace().tool())}};
 }
+Json Engine::profile_settings() const {
+    auto result = settings();
+    result["profile"] = profiles::names.at(brush_profile_id);
+    const auto it = std::ranges::find_if(profiles::shapes, [&](const auto& tip) { return tip.second == brush.shape; });
+    if (it == profiles::shapes.end()) throw std::logic_error("unknown brush shape");
+    result["shape"] = it->first;
+    result["grain"] = brush.grain;
+    result["pressureWidth"] = pressure_width;
+    result["pressureOpacity"] = pressure_opacity;
+    result["effectiveSpacing"] = slopigment::WidthDynamics{pressure_width}.spacing(brush);
+    return result;
+}
+
 Json Engine::state(const Json&) {
     Array info;
     for (std::size_t i = 0; i < layers().layer_count(); ++i) {
@@ -195,9 +209,51 @@ Json Engine::redo(const Json&) {
 Json Engine::brush_set(const Json& a) {
     const int r = a.at("radius").as_int(), s = a.at("spacing").as_int();
     if (s > r) fail("out_of_range","間隔は半径以下にしてください。","args.spacing");
-    brush = {r,s,false};
+    brush.radius = r;
+    brush.spacing = s;
     return settings();
 }
+Json Engine::brush_profile(const Json& a) {
+    if (route != Route::Idle || doc().drawing() || workspace().drawing()) require_ready(Verdict::Busy);
+    auto next = brush;
+    auto profile = brush_profile_id;
+    auto smooth = stabilization;
+    auto width = pressure_width;
+    auto opacity = pressure_opacity;
+    if (const auto* selected = a.find("profile")) {
+        const auto it = std::ranges::find(profiles::names, string_view(selected->str()));
+        if (it == profiles::names.end()) throw std::logic_error("validated profile");
+        profile = static_cast<std::size_t>(it - profiles::names.begin());
+        const auto& defaults = profiles::studio::stock.at(profile);
+        next = {defaults.radius_px, 0, false, defaults.shape, static_cast<std::uint8_t>(defaults.grain)};
+        smooth = defaults.stabilization;
+        width = defaults.pressure_width;
+        opacity = defaults.pressure_opacity;
+    }
+    next.radius = a.get_int("radius", next.radius);
+    next.spacing = a.get_int("spacing", next.spacing);
+    smooth = a.get_int("stabilization", smooth);
+    next.grain = static_cast<std::uint8_t>(a.get_int("grain", next.grain));
+    width = a.get_bool("pressureWidth", width);
+    opacity = a.get_bool("pressureOpacity", opacity);
+    if (const auto* selected_shape = a.find("shape")) {
+        const auto it = std::ranges::find_if(profiles::shapes, [&](const auto& tip) {
+            return tip.first == string_view(selected_shape->str());
+        });
+        if (it == profiles::shapes.end()) throw std::logic_error("validated tip shape");
+        next.shape = it->second;
+    }
+    if (next.spacing > next.radius)
+        fail("out_of_range", "間隔は半径以下にしてください。", "args.spacing",
+             "半径を大きくするか、spacing を明示的に小さくしてください。");
+    brush = next;
+    brush_profile_id = profile;
+    stabilization = smooth;
+    pressure_width = width;
+    pressure_opacity = opacity;
+    return profile_settings();
+}
+
 Json Engine::brush_stabilization(const Json& a) {
     const auto target = a.find("ifTarget");
     const slopigment::studio::dockui::brush_panel::SetStabilization command{

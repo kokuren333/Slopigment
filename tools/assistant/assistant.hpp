@@ -80,6 +80,8 @@ private:
 
     Brush brush{6,0,false};
     int stabilization{};
+    std::size_t brush_profile_id{};
+    bool pressure_width{}, pressure_opacity{true};
     slopigment::studio::workbench::Stabilizer stabilizer;
     int density = 100;
     int pan_x = 0, pan_y = 0, zoom = 100;
@@ -107,6 +109,7 @@ private:
     void reset_contact();
     Json calibration_state() const;
     Json settings() const;
+    Json profile_settings() const;
     Json preview_pixels(Bounds area, api::RequestId id = 0) const;
     Json proposal_state() const;
     void check_request(const Json& args) const;
@@ -133,6 +136,7 @@ private:
     Json undo(const Json&);
     Json redo(const Json&);
     Json brush_set(const Json&);
+    Json brush_profile(const Json&);
     Json brush_stabilization(const Json&);
     Json color_pick(const Json&);
     Json color_density(const Json&);

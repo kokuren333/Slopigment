@@ -11,7 +11,7 @@ M1 で、共通 GUI の Studio・単体画面と SLPJ 対応のオフライン�
 
 実原稿の **編集 → 筆圧で線幅を変える**（BR-01a）は初期値オフ。濃度の筆圧反映とは独立して、ブラシと消しゴムに適用します。助手の筆跡は固定幅です。既存の GUI 254 件と、この 1 件の未接続を分けて検査します。
 
-筆先の形（`Brush.shape`）と紙目の強さ（`Brush.grain`）は Studio の描画設定です。単体助手の CLI・MCP は丸型・紙目なしのままで、設定 2 件を未接続として集計します。制作パネル内の操作は [ブラシの操作定義](../../product/panels/brush/operations.json) を参照してください。
+筆先の形（`Brush.shape`）と紙目の強さ（`Brush.grain`）は単体 CLI・MCP の `brush.profile` に接続しています。Studio の制作パネルには [別の操作定義](../../product/panels/brush/operations.json) があり、`brush.profile` は画面や共有原稿を変更しません。
 
 ## 分母と照合
 
@@ -19,7 +19,7 @@ M1 で、共通 GUI の Studio・単体画面と SLPJ 対応のオフライン�
 2. [catalog.cpp](catalog.cpp) は同じ定義から CLI と MCP の入力候補、接続元、内蔵説明を作ります。[inventory.json](inventory.json) は別に日本語の名称と制限を持ちます。[source_audit.py](tests/source_audit.py) は公開型の宣言、実行結果、例、ヘルプを照合します。
 3. 当初の GUI 87 件（接続 51、部分 16、未接続 20）と、ファイル・モデル関連の 6 件を含む前段階の 93 件（51、17、25。開く操作が部分対応に移行）も個別に検査します。従来の GUI 220 件（70、37、113）と AI パネルの既存 23 操作も照合します。以前の分母から外れた項目や接続数の減少を検出します。全項目の ID をそのまま操作名に使うと CLI と MCP の両方で拒否されます。
 
-**実行可能な操作 ID は 45 件**。全 ID の個別ヘルプ、機械可読の説明、実行例、CLI 実行、MCP 一覧、MCP 呼出しを照合しました。下表の単位はソースや要求の項目です。一つの操作に複数の入口があるため、操作数と単純に比較できません。
+**実行可能な操作 ID は 46 件**。全 ID の個別ヘルプ、機械可読の説明、実行例、CLI 実行、MCP 一覧、MCP 呼出しを照合しました。下表の単位はソースや要求の項目です。一つの操作に複数の入口があるため、操作数と単純に比較できません。
 
 | 分類 | 総数 | 接続 | 部分 | 未接続 | 分母 |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -27,12 +27,12 @@ M1 で、共通 GUI の Studio・単体画面と SLPJ 対応のオフライン�
 | `packet` | 20 | 19 | 1 | 0 | PointerInput 10、PacketStamp 3、InkEvent 3、Sample 4 |
 | `value` | 13 | 10 | 1 | 2 | Source、Action、Event の列挙値 |
 | `native` | 7 | 0 | 5 | 2 | Win32 のペン情報で読み出すメンバー |
-| `settings` | 16 | 9 | 5 | 2 | Brush、TrialDevice、PressureCurve、Target、SessionOptions |
+| `settings` | 16 | 11 | 5 | 0 | Brush、TrialDevice、PressureCurve、Target、SessionOptions |
 | `host` | 15 | 5 | 0 | 10 | desktop の Action。結果コードも残す |
 | `session` | 31 | 22 | 5 | 4 | Session のコンストラクタと公開メソッド |
 | `requested_input` | 10 | 0 | 1 | 9 | 要求文書から別途抽出した入力 |
 | `requested_operation` | 11 | 0 | 2 | 9 | 保存・再読込のメモリ操作を含む制作機能 |
-| `all` | 378 | 136 | 59 | 183 | 由来の異なる項目の合計 |
+| `all` | 378 | 138 | 59 | 181 | 由来の異なる項目の合計 |
 
 ### GUI の内訳
 

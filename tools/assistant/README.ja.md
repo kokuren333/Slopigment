@@ -86,6 +86,38 @@ JSONL
 
 `catalog.coverage` の `access` で `bound`（接続）、`partial`（一部）、`gui_only`（画面専用）、`unsupported`（未対応）、`reserved`（予約）を区別できます。後三者は `status=unbound` です。画面の ID は検索用です。`bindings` から実行する操作を特定し、引数と制約を `describe` で確認してください。
 
+### ペンを選び、設定を調整して描く
+
+単体モードの `brush.profile` は、Studio と同じ標準ペンの初期値を出発点に、同じ描画エンジンで描きます。ペン種の指定だけで次の一筆のブラシ設定を読み直します。`profile` を省略すると指定した設定だけを変えます。値を何も指定しない呼出しは現在の設定を返します。CLI では `describe brush.profile`、MCP では `tools/list` で型と列挙値を確認できます。
+
+| `profile` | ペン |
+| --- | --- |
+| `standard` | 標準 |
+| `g` | Gペン |
+| `fine` | 丸ペン |
+| `pencil` | 紙目ありの鉛筆 |
+| `airbrush` | ぼかし筆先のエアブラシ |
+| `flat` | 横長の平筆 |
+
+次の列を同じ `--jsonl` に渡します。MCP の `tools/call` では `op` が `name`、`args` が `arguments` です。
+
+~~~jsonl
+{"op":"document.create","args":{"width":64,"height":48}}
+{"op":"workspace.control","args":{"control":"brush"}}
+{"op":"brush.profile","args":{"profile":"pencil","radius":5,"grain":65,"ifTarget":{"document":1,"revision":0,"layer":1}}}
+{"op":"pen.samples","args":{"samples":[{"action":"down","x":8,"y":10,"pressure":256},{"action":"update","x":39,"y":11,"pressure":960},{"action":"up"}]}}
+{"op":"brush.profile","args":{"profile":"g","pressureOpacity":false}}
+{"op":"pen.samples","args":{"samples":[{"action":"down","x":8,"y":33,"pressure":256},{"action":"update","x":39,"y":34,"pressure":960},{"action":"up"}]}}
+{"op":"brush.profile","args":{}}
+{"op":"document.render","args":{}}
+~~~
+
+- `radius` は半径 1〜1024 px。`spacing` は半径以下で、0 は自動です。`pressureWidth` を有効にすると実効間隔は 1 px で、返値の `effectiveSpacing` で確認できます。ペン種を指定したときは間隔を 0 に戻します。以前の `brush.set` を使う場合も半径・間隔は変更でき、間隔の省略時は従来どおり 0 です。
+- `shape` は `round`、`ink`、`soft`、`flat`。`grain` と `stabilization` はそれぞれ 0〜100。真偽値の `pressureWidth` と `pressureOpacity` は太さと濃度への筆圧を独立に設定します。返値の `profile` は最後に選んだペン種であり、その後に値を変更しても変わりません。
+- 設定だけでは画素、原稿の版、Undo・Redo は変わりません。着筆中、ゼロ圧での接触中、補正試し書き中は受け付けません。古い `ifTarget` を渡したときや値が不正なときも設定は変わりません。設定はプロセス中だけ保持します。
+- 現在の道具は自動で切り替えません。`workspace.control` で `brush` を選んでから描きます。消しゴムは丸形・紙目なしのままで、筆圧の反映設定は共有します。`color.density` の全体濃度はプロファイル切替で変わりません。
+- 操作対象は単体モードの原稿だけです。墨の原稿と既存のカラー層に黒で描けます。Studio の画面側のペン一覧、ペンごとの調整値の保持、前景色、ウェット混色、ファイルからのプリセット読込、`--session` の共有原稿は対象外です。
+
 ### 手ぶれ補正を試す
 
 `"$app" describe brush.stabilization` で版 1 の型を確認し、同じ `--jsonl` プロセスに次の行を渡します。MCP では `tools/call` の `name` と `arguments` に各行の `op` と `args` を指定します。

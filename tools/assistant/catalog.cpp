@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "assistant.hpp"
+#include "brush_profile.hpp"
 #include "inventory.hpp"
 #include "product/gui/studio_actions.hpp"
 #include <algorithm>
@@ -101,6 +102,35 @@ Json brush_schema() {
                    {"stabilization",strength()},
                    {"density",integer(1,100)},{"tool",choices({"brush","eraser","hand","picker"})}});
 }
+Json profile_name_schema() {
+    Array ids;
+    for (auto name : profiles::names) ids.emplace_back(name);
+    return choices(std::move(ids), "指定時は標準ペンの値に戻してから、同じ呼出しの項目を上書きします。");
+}
+Json tip_shape_schema() {
+    Array ids;
+    for (const auto& shape : profiles::shapes) ids.emplace_back(shape.first);
+    return choices(std::move(ids), "丸、線画、ぼかし、平筆の筆先。");
+}
+Object profile_fields() {
+    return {{"profile",profile_name_schema()},
+            {"radius",integer(1,1024,"文書 px、太さはこの値の 2 倍。")},
+            {"spacing",integer(0,1024,"半径以下の文書 px。0 は自動。筆圧で線幅を変えるときは実効間隔 1 px。")},
+            {"stabilization",strength()},
+            {"shape",tip_shape_schema()},
+            {"grain",integer(0,100,"原稿座標に固定した紙目。0 は紙目なし。")},
+            {"pressureWidth",boolean("筆圧を太さに反映する。")},
+            {"pressureOpacity",boolean("筆圧を濃度に反映する。")}};
+}
+Json profile_output_schema() {
+    auto fields = profile_fields();
+    fields.at("profile") = choices(profile_name_schema().at("enum").list(),
+        "最後に選んだ標準ペン。調整後も同じ ID のまま。");
+    fields.emplace("effectiveSpacing",integer(1,1024,"実効間隔。"));
+    fields.emplace("density",integer(1,100,"全体の濃度。消しゴムは常に 100%。"));
+    fields.emplace("tool",choices({"brush","eraser","hand","picker"}));
+    return record(std::move(fields));
+}
 Json proposal_schema() {
     return record({{"request",counter(0,UINT64_MAX)},{"phase",choices({"idle","prepared","pending",
                    "received","preview","rejected","cancelled","applied"})},
@@ -112,7 +142,7 @@ Json change_schema(bool events = false) {
         {"redoDepth",integer(0,64)}};
     if (events) {
         auto sample = record({{"x",xy()},{"y",xy()},{"contact",boolean()},{"pressure",alpha()}},
-                             "濃度を反映して Session に渡した点。");
+                              "Session に渡した点。可変幅なら校正済み筆圧、固定幅なら濃度反映後の値。");
         fields.emplace("events",array(object({
             {"event",choices({"begin","move","end","cancel"})},{"pointer",pointer_rule()},
             {"status",choices({"accepted","missing","zero","fixed","released","cancelled","disconnected","mapped"})},
@@ -340,6 +370,15 @@ const std::vector<Operation>& catalog() {
         bind("slopigment.Brush.radius","radius",nullptr,"ink");
         bind("slopigment.Brush.spacing","spacing",nullptr,"ink");
         bind("api.SessionOptions.brush","radius");
+        add("brush.profile","単体助手でペン種、筆先、紙目、線幅・濃度への筆圧反映を設定・確認する。",
+            &Engine::brush_profile,object(profile_fields()),profile_output_schema(),
+            {new_doc,step("brush.profile",Object{{"profile","pencil"},{"shape","round"},{"grain",55}}),
+                pen,step("document.render"),step("brush.profile")},
+            "settings","単体助手のブラシ設定のみ。描画道具の選択、色、全体濃度は変えない。",no_history,
+            string(idle)+"引数なしで現設定を取得。標準ペンの選択時は設定を読み直す。Studio 共有接続では使えない。",
+            {"synthetic.pen","synthetic.mouse"});
+        bind("slopigment.Brush.shape","shape",nullptr,"ink");
+        bind("slopigment.Brush.grain","grain",nullptr,"ink");
         constexpr auto setting = brush_panel::stabilization;
         add(string(setting.operation),"次の一筆から手ぶれ補正を設定する。ブラシと消しゴムの生入力に適用。",
             &Engine::brush_stabilization,record({{string(setting.path),strength()}}),brush_schema(),
@@ -585,6 +624,7 @@ Json Operation::describe() const {
     d["missing"] = "required は必須。default は省略時に補う。null は型で明記した箇所のみ。未知の項目は拒否。";
     d["cancel"] = group() == "pen" ? "離筆前は pen.cancel、確定後は history.undo。" :
         id == brush_panel::stabilization.operation ? "以前の強さを value で再指定する。" :
+        id == "brush.profile" ? "以前の値を再指定する。設定自体は Undo の対象外。" :
         group() == "proposal" ? "採用前は proposal.cancel、採用後は history.undo。" :
         group() == "pressure" ? "適用前は pressure.control の cancel。" :
         "呼出し単位で同期完了。取消可能範囲は history を参照。";

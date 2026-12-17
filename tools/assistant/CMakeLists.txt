@@ -59,7 +59,7 @@ if(BUILD_TESTING)
     add_test(NAME assistant_unit COMMAND assistant_unit)
     # Only the independent black-box and source audit tests use a Python standard library.
     find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
-    foreach(suite IN ITEMS executable cli mcp examples input stabilization workflow routes bounds inventory docs export project)
+    foreach(suite IN ITEMS executable cli mcp examples input stabilization brush_profile workflow routes bounds inventory docs export project)
         add_test(NAME assistant_${suite}
             COMMAND "${Python3_EXECUTABLE}" -I -B -S
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/acceptance.py" "${suite}"

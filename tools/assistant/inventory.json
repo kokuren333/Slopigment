@@ -208,8 +208,8 @@
       {"symbol":"Actual","label":"等倍表示","gap":"助手は等倍・原点へ戻す。画面中央への配置なし。"},
       {"symbol":"ZoomOut","label":"縮小","gap":"助手は 25% 減。Studio の倍率・中心位置とは異なる。"},
       {"symbol":"ZoomIn","label":"拡大","gap":"助手は 25% 増。Studio の倍率・中心位置とは異なる。"},
-      {"symbol":"Pressure","label":"筆圧による濃度変化の切替","gap":"筆圧補正の測定と一時的な筆圧切替は別。"},
-      {"symbol":"PressureWidth","label":"筆圧による線幅変化の切替","gap":"Studio の実原稿用。単体助手の筆跡は固定幅。"},
+      {"symbol":"Pressure","label":"筆圧による濃度変化の切替","gap":"筆圧補正の測定と筆圧切替は別。単体助手では brush.profile から設定する。"},
+      {"symbol":"PressureWidth","label":"筆圧による線幅変化の切替","gap":"Studio の実原稿用。単体助手には brush.profile の設定があり、この編集メニュー自体は接続しない。"},
       {"symbol":"SwapTone","label":"直前の濃度に戻す","gap":"助手に濃度履歴の交換操作なし。"},
       {"symbol":"DocumentInfo","label":"原稿情報を確認","gap":"寸法・層・履歴件数のみ。履歴の予約バイト数は返さない。"},
       {"symbol":"Opacity","label":"選択層の不透明度を指定"},
@@ -356,8 +356,8 @@
       {"symbol":"radius","label":"半径"},
       {"symbol":"spacing","label":"間隔"},
       {"symbol":"eraser","label":"消しゴム"},
-      {"symbol":"shape","label":"筆先の形","gap":"単体助手の筆先は丸型のみ。"},
-      {"symbol":"grain","label":"紙目の強さ","gap":"単体助手の筆跡に紙目を指定できない。"}
+      {"symbol":"shape","label":"筆先の形"},
+      {"symbol":"grain","label":"紙目の強さ"}
     ]},
     {"kind":"settings","group":"input.TrialDevice","file":"modules/input/module.hpp","scan":"struct","items":[
       {"symbol":"token","label":"合成機器トークン"},
