@@ -236,6 +236,12 @@ fs::path packaged_assistant() {
     return file;
 }
 
+fs::path config_path() {
+    auto home=variable(L"CODEX_HOME");
+    if (!home.empty()) return fs::path(home)/L"config.toml";
+    home=variable(L"USERPROFILE");
+    return home.empty() ? fs::path{} : fs::path(home)/L".codex"/L"config.toml";
+}
 fs::path sharing_runtime() { return {}; } // named pipes
 
 fs::path scratch() {

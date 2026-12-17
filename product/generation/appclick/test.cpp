@@ -383,6 +383,12 @@ int slopigment_cli(int argc,char** argv) try {
         const auto self=fs::absolute(fs::path(std::u8string(argv[0],argv[0]+std::string_view(argv[0]).size())));
         CHECK(!executable.empty() && executable.parent_path()==self.parent_path());
         if (mode=="--missing") missing(false);
+        else if (mode=="--coexist") {
+            scenario("coexist");
+            { Window w; w.connect(); }
+            scenario("still-active");
+            { Window w; w.start(); w.error(); CHECK(marked("inventory") && !marked("thread")); }
+        }
         else if (mode=="--test") {
             normal();
             switch_project();

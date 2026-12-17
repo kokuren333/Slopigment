@@ -225,6 +225,11 @@ fs::path packaged_assistant() {
     return file;
 }
 
+fs::path config_path() {
+    if (const auto* v=std::getenv("CODEX_HOME"); v && *v) return fs::path(v)/"config.toml";
+    if (const auto* v=std::getenv("HOME"); v && *v) return fs::path(v)/".codex"/"config.toml";
+    return {};
+}
 fs::path sharing_runtime() {
     const auto* dir = std::getenv("XDG_RUNTIME_DIR");
 #ifdef __APPLE__

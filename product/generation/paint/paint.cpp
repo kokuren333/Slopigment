@@ -107,7 +107,7 @@ std::string request_strokes(const Job& job, const direct::Drawing& drawing, Budg
     approved.model = req.model;
     approved.effort = req.effort;
     rpc::Turn turn(server.new_thread(approved),approved);
-    const auto inventory = server.request("mcpServerStatus/list",{
+    const auto inventory = server.inventory({
         {"threadId",turn.thread},{"detail","full"},{"cursor",nullptr},{"limit",1}});
     if (!inventory.at("data").list().empty() || !inventory.at("nextCursor").null())
         throw Error::Disallowed;

@@ -48,7 +48,7 @@ void require_no_mcp(codex::rpc::Server& server, std::string_view thread = {}) {
     server.stage = Error::Disallowed;
     Object params{{"detail","full"},{"limit",1},{"cursor",nullptr}};
     if (!thread.empty()) params.emplace("threadId",thread);
-    auto page = server.request("mcpServerStatus/list",std::move(params));
+    auto page = server.inventory(std::move(params));
     if (!page.at("data").list().empty() || !page.at("nextCursor").null()) throw Error::Disallowed;
 }
 

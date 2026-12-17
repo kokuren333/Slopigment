@@ -39,6 +39,7 @@ fs::path scratch();
 // Only the fixed, non-link sibling of the running Studio executable.
 fs::path packaged_assistant();
 fs::path sharing_runtime();
+fs::path config_path();
 
 // Test seam for an explicitly supplied, offline executable. No environment
 // variable, UI command or smoke argument selects this path.

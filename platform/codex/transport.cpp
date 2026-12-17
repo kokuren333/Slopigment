@@ -130,16 +130,82 @@ std::string path_text(const fs::path& p) {
     return text;
 }
 
+// CLI overrides merge TOML maps. Only extract simple MCP section names.
+// Never copy settings, command lines or environment values into overrides.
+static std::set<std::string> exclusions(Purpose purpose) {
+    std::set<std::string> names;
+    const auto path=native::config_path();
+    std::error_code ec;
+    if (!path.is_absolute() || !fs::is_regular_file(path,ec)) return names;
+    if (fs::file_size(path,ec)>4*1024*1024 || ec) throw Error::Disallowed;
+    std::ifstream input(path,std::ios::binary);
+    std::string line;
+    while (std::getline(input,line)) {
+        std::string_view s(line);
+        if (s.starts_with("\xef\xbb\xbf")) s.remove_prefix(3);
+        auto trim=[&] { while (!s.empty() && (s.front()==' ' || s.front()=='\t')) s.remove_prefix(1); };
+        auto take=[&](std::string_view prefix) {
+            trim();
+            if (!s.starts_with(prefix)) return false;
+            s.remove_prefix(prefix.size());
+            return true;
+        };
+        if (!take("[") || !take("mcp_servers") || !take(".")) continue;
+        trim();
+        char quote=0;
+        if (!s.empty() && (s.front()=='"' || s.front()=='\'')) { quote=s.front(); s.remove_prefix(1); }
+        const auto n=s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-");
+        if (!n || n>96) continue;
+        const std::string name(s.substr(0,n));
+        s.remove_prefix(n);
+        if (quote && !take(std::string_view(&quote,1))) continue;
+        if (!take("]") && !take(".")) continue;
+        if (name=="slopigment" && purpose==Purpose::StudioMcp) throw Error::Disallowed;
+        names.insert(name);
+        if (names.size()>64) throw Error::Disallowed;
+    }
+    return names;
+}
+
+// Disabled registrations can remain in mcpServerStatus/list on Codex 0.178.
+// Ignore only names explicitly disabled at launch and proven inert. A partial
+// page, duplicate, active endpoint or unknown registration still fails closed.
+Json Server::inventory(Object params) {
+    if (!excluded.empty()) params["limit"]=static_cast<int>(excluded.size())+2;
+    auto page=request("mcpServerStatus/list",std::move(params));
+    if (!page.at("nextCursor").null()) throw Error::Disallowed;
+    if (excluded.empty()) return page;
+    auto remaining=excluded;
+    Array active;
+    for (const auto& row : page.at("data").list()) {
+        const auto name=row.at("name").str();
+        if (!excluded.contains(name)) { active.push_back(row); continue; }
+        if (!remaining.erase(name) || !row.at("tools").obj().empty() ||
+            !row.at("resources").list().empty() || !row.at("resourceTemplates").list().empty())
+            throw Error::Disallowed;
+        if (row.has("runtimeStatus") && !row.at("runtimeStatus").null() &&
+            row.at("runtimeStatus")!="disabled") throw Error::Disallowed;
+        for (auto key : {"serverInfo","serverCapabilities","toolsError",
+                         "toolListMeta","environmentId","pluginId"})
+            if (row.has(key) && !row.at(key).null()) throw Error::Disallowed;
+    }
+    page["data"]=std::move(active);
+    return page;
+}
+
 static auto launch(const fs::path& exe, const fs::path& cwd, Budget limit, Purpose purpose,
-                   const StudioMcp* mcp) {
+                   const StudioMcp* mcp, const std::set<std::string>& excluded) {
     Arguments args{"app-server","--stdio"};
     restrict_cli(args,purpose,mcp);
+    for (const auto& name : excluded)
+        args.insert(args.end(),{"-c","mcp_servers."+name+".enabled=false"});
     return native::start(exe,args,cwd,limit);
 }
 
 Server::Server(const fs::path& exe, Budget limit, Purpose mode, const StudioMcp* mcp)
     : purpose(mode), version(preflight(exe,scratch.dir,limit)),
-      child(launch(exe,scratch.dir,limit,purpose,mcp)), lines{*child}, budget(limit) {}
+      excluded(exclusions(mode)),
+      child(launch(exe,scratch.dir,limit,purpose,mcp,excluded)), lines{*child}, budget(limit) {}
 
 void Server::begin(Budget limit) {
     budget = limit;

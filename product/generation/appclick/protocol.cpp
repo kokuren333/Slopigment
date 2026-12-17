@@ -141,7 +141,7 @@ void verify_inventory(rpc::Server& server, std::string_view thread) {
     // invalidates the entire connection before a user turn can start.
     Object params{{"detail","full"},{"cursor",nullptr},{"limit",2}};
     if (!thread.empty()) params.emplace("threadId",thread);
-    auto page = server.request("mcpServerStatus/list",std::move(params));
+    auto page = server.inventory(std::move(params));
     const auto& rows = page.at("data").list();
     if (rows.size()!=1 || !page.at("nextCursor").null()) throw Error::Disallowed;
     check_server(rows.front());

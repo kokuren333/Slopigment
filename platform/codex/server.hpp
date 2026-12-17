@@ -38,6 +38,8 @@ struct Server {
     const Purpose purpose;
     Scratch scratch;
     const std::string version;
+    const std::set<std::string> excluded;
+    Json inventory(assistant::Object params);
     std::unique_ptr<native::Process> child;
     Lines lines;
     native::Budget budget;

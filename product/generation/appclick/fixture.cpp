@@ -56,6 +56,10 @@ struct Config {
                 } else CHECK(settings.insert(string(value)).second);
             }
         }
+        if (fs::is_regular_file(root()/"config.toml")) {
+            CHECK(settings.erase("mcp_servers.other.enabled=false")==1);
+            CHECK(settings.erase("mcp_servers.second.enabled=false")==1);
+        }
         CHECK(settings==std::set<string>{"model_provider=\"openai\"","approval_policy=\"never\"",
             "sandbox_mode=\"read-only\"","web_search=\"disabled\"","project_doc_max_bytes=0",
             "shell_environment_policy.inherit=\"none\"","analytics.enabled=false","history.persistence=\"none\""});
@@ -171,7 +175,7 @@ struct Peer {
         return frame.at("params");
     }
     void inventory(const Json& params,bool bound) {
-        CHECK(params.at("detail")=="full" && params.at("cursor").null() && params.at("limit")==2);
+        CHECK(params.at("detail")=="full" && params.at("cursor").null() && params.at("limit")== (fs::is_regular_file(root()/"config.toml") ? 4 : 2));
         CHECK(params.obj().size()==(bound?4u:3u));
         if (bound) CHECK(params.at("threadId")==thread);
         Json server=Object{{"name","slopigment"},{"runtimeStatus",bound ? Json("ready") : Json{}},
@@ -199,6 +203,15 @@ struct Peer {
             server["runtimeStatus"]=nullptr;
         }
         Array rows{server};
+        if (mode=="coexist" || mode=="still-active") {
+            Json inactive=Object{{"name","other"},{"tools",Object{}},{"resources",Array{}},
+                {"resourceTemplates",Array{}},{"runtimeStatus",nullptr},{"serverInfo",nullptr}};
+            rows.push_back(inactive);
+            inactive["name"]="second";
+            inactive["runtimeStatus"]="disabled";
+            if (mode=="still-active") inactive["tools"]=assistant.tools;
+            rows.push_back(inactive);
+        }
         if (mode=="extra-server" || (mode=="changed" && bound)) {
             server["name"]="other";
             rows.push_back(server);

@@ -39,3 +39,8 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as root:
     run('--missing-cli')
     shutil.copy2(host, peer)
     run('--test')
+    cfg = runtime / 'config.toml'
+    sample = b'[mcp_servers.other]\ncommand="offline"\n[mcp_servers."second"]\nenabled=true\n'
+    cfg.write_bytes(sample)
+    subprocess.run([studio, '--coexist'], env=env, cwd=runtime, check=True, timeout=30)
+    assert cfg.read_bytes() == sample
