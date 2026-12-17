@@ -36,7 +36,9 @@ Studio の「ファイル」→「ローカル共有　MCP / CLI」で原稿ご�
 
 ## M1 のオフライン助手
 
-`slopigment_assistant guide` と MCP の `slopigment://assistant/getting-started` から同じ手順を取得できる。`catalog.search` で実行可能な操作を絞り、`catalog.describe` で型、前提、履歴、例、GUI との対応を確認する。単体モードの操作は 46 件。CLI の `--jsonl` と MCP の `tools/call` が同じ操作定義を使用する。MCP では各行の `op` を `name`、`args` を `arguments` に指定する。
+`slopigment_assistant guide` と MCP の `slopigment://assistant/getting-started` から同じ手順を取得できる。`catalog.search` で実行可能な操作を絞り、`catalog.describe` で型、前提、履歴、例、GUI との対応を確認する。単体モードで使える現在の操作は、取得した一覧で確認する。CLI の `--jsonl` と MCP の `tools/call` が同じ操作定義を使用する。MCP では各行の `op` を `name`、`args` を `arguments` に指定する。
+
+`brush.presets` で単体モードのブラシ一覧、`brush.register` で確認済みのプリセット本文を登録、`brush.profile` の `id` で選択できる。Studio と同じ設定には同じIDが付くが、登録一覧は自動で同期せず、共有中の原稿・設定にも適用しない。
 
 `catalog.coverage` には未接続の入口も含む。`id` は入口を識別する。実行時は `bindings[].operation` を呼び、`path` と `value` を参照して引数を組み立てる。値が `null` なら個別の説明と現在の状態を確認する。GUI の 255 件には同じ処理に届く複数のボタンやキーが含まれる。
 

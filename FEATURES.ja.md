@@ -64,25 +64,25 @@ Ctrl+S は SLPJ 保存です。画像が必要なときは「ファイル」か�
 
 | 分類 | 操作 ID | 内容 | 範囲 |
 | --- | --- | --- | --- |
-| ブラシ | brush.pen.default | 標準の円形ペンを選択。各ペンの変更は作業中のみ保持 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.pen.g | 筆圧で太さが変わる線画用Gペンを選択 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.pen.fine | 細い丸ペンを選択 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.pen.pencil | 紙目と筆圧濃度のある鉛筆を選択 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.pen.airbrush | 外周をぼかすエアブラシを選択 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.pen.flat | 横長の平筆を選択 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.pen.imported | 登録ブラシ欄の中央に表示された候補を選択。未登録時は無効 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
+| ブラシ | brush.pen.default | 標準の円形ペンを選択。各ペンの変更は作業中のみ保持 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.pen.g | 筆圧で太さが変わる線画用Gペンを選択 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.pen.fine | 細い丸ペンを選択 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.pen.pencil | 紙目と筆圧濃度のある鉛筆を選択 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.pen.airbrush | 外周をぼかすエアブラシを選択 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.pen.flat | 横長の平筆を選択 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.pen.imported | 登録ブラシ欄の中央に表示された候補を選択。未登録時は無効 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
 | ブラシ | brush.library.previous | 1つ前の登録ブラシを表示。現在のペンは切り替えない | Studio の制作パネルのみ |
 | ブラシ | brush.library.next | 1つ次の登録ブラシを表示。現在のペンは切り替えない | Studio の制作パネルのみ |
-| ブラシ | brush.pen.reset | 選択中のペンだけを初期値または読込時の値に戻す | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.grain | 原稿座標に固定した紙目の強さ。0で無効 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.pressure.width | 太さに筆圧を反映。編集メニューと同期 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.pressure.opacity | 濃度に筆圧を反映。編集メニューと同期 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.shape.round | 円形の筆先を選択 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.shape.soft | 外周をぼかした筆先を選択 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.shape.flat | 横長の平筆を選択 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.shape.ink | 細い入り抜きに対応するインク筆先を選択 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.deposition.uniform | 一筆の重なりは最も濃い部分を採用（従来の標準） | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
-| ブラシ | brush.deposition.buildup | 動いた距離に応じて一筆の重なりを塗り重ねる。静止中は増えず、ウェット混色とは排他 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
+| ブラシ | brush.pen.reset | 選択中のペンだけを初期値または読込時の値に戻す | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.grain | 原稿座標に固定した紙目の強さ。0で無効 | Studio の操作ID。単体助手の対応操作は brush.profile (grain) |
+| ブラシ | brush.pressure.width | 太さに筆圧を反映。編集メニューと同期 | Studio の操作ID。単体助手の対応操作は brush.profile (pressureWidth) |
+| ブラシ | brush.pressure.opacity | 濃度に筆圧を反映。編集メニューと同期 | Studio の操作ID。単体助手の対応操作は brush.profile (pressureOpacity) |
+| ブラシ | brush.shape.round | 円形の筆先を選択 | Studio の操作ID。単体助手の対応操作は brush.profile (shape) |
+| ブラシ | brush.shape.soft | 外周をぼかした筆先を選択 | Studio の操作ID。単体助手の対応操作は brush.profile (shape) |
+| ブラシ | brush.shape.flat | 横長の平筆を選択 | Studio の操作ID。単体助手の対応操作は brush.profile (shape) |
+| ブラシ | brush.shape.ink | 細い入り抜きに対応するインク筆先を選択 | Studio の操作ID。単体助手の対応操作は brush.profile (shape) |
+| ブラシ | brush.deposition.uniform | 一筆の重なりは最も濃い部分を採用（従来の標準） | Studio の操作ID。単体助手の対応操作は brush.profile (deposition) |
+| ブラシ | brush.deposition.buildup | 動いた距離に応じて一筆の重なりを塗り重ねる。静止中は増えず、ウェット混色とは排他 | Studio の操作ID。単体助手の対応操作は brush.profile (deposition) |
 | ブラシ | brush.preview.crossing | 見本だけを濃度70%の一筆の交差に切り替え、塗り重ねの違いを表示 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
 | ブラシ | brush.size.px2 | 原稿と見本の太さを2 pxにする | 見本と実原稿を区別 |
 | ブラシ | brush.size.px4 | 原稿と見本の太さを4 pxにする | 見本と実原稿を区別 |
