@@ -101,7 +101,7 @@ def pixels(result):
 def docs():
     assert run("live.state", code=1)["error"]["code"] == "unknown_operation"
     operations = run("capabilities")["result"]["operations"]
-    assert len(operations) == 45 and {x["id"] for x in operations} == EXPECTED
+    assert len(operations) == len(EXPECTED) and {x["id"] for x in operations} == EXPECTED
     assert not NAMES.intersection(EXPECTED)
     for bad in ("", "../", "a"*31, "b"*33, "z"*32, "/"+"0"*31, "A"*32):
         assert run("--session", bad, "live.state", code=2)["error"]["code"] == "invalid_session"
