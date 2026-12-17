@@ -68,6 +68,7 @@ struct BrushPaint {
     color::Rgba16 foreground{0, 0, 0, 65535};
     std::uint16_t pickup{}, deposit{65535};
     bool wet{};
+    WidthDynamics width{};
 };
 
 // An independently rendered candidate. Only Document can validate the inputs.
@@ -162,6 +163,7 @@ private:
     };
     struct StrokeEdit {
         Brush brush;
+        WidthDynamics width;
         std::list<Segment> segments;
         Bounds restore() noexcept;
         Bounds replay(Canvas& canvas);

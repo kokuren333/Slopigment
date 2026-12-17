@@ -168,7 +168,7 @@ std::optional<Bounds> Document::append(Sample sample) {
         constexpr auto cost = sizeof(Segment) + list_links;
         if (pen.remaining < cost) return std::nullopt;
         pen.remaining -= cost;
-        stroke.segments.emplace_back().live.emplace(*pen.canvas, stroke.brush);
+        stroke.segments.emplace_back().live.emplace(*pen.canvas, stroke.brush, stroke.width);
         pen.connected = true;
         pen.extent = {};
         pen.touched = 0;
@@ -225,7 +225,7 @@ Bounds Document::StrokeEdit::replay(Canvas& canvas) {
     Bounds damage;
     try {
         for (auto& segment : segments) {
-            segment.live.emplace(canvas, brush);
+            segment.live.emplace(canvas, brush, width);
             damage.include(segment.live->append(segment.samples));
         }
     } catch (...) {
@@ -268,7 +268,7 @@ Result Document::ink(Target expected, InkEvent event, Brush brush, BrushPaint pa
     if (event.event == Event::Begin) {
         if (const auto status = check(expected); status != Verdict::Ready) return {status};
         if (!event.sample.contact || brush.radius < 1 || brush.radius > Canvas::max_radius ||
-            brush.spacing < 0 || brush.spacing > brush.radius)
+            brush.spacing < 0 || brush.spacing > brush.radius || !paint.width.valid())
             return {Verdict::Invalid};
         const auto p = paint.foreground;
         if (p.r > p.a || p.g > p.a || p.b > p.a) return {Verdict::Invalid};
@@ -296,7 +296,7 @@ Result Document::ink(Target expected, InkEvent event, Brush brush, BrushPaint pa
         constexpr auto cost = sizeof(Edit) + list_links;
         if (!limits_.max_edits || cost > limits_.max_bytes) return over_budget();
         auto& canvas = layers_.selected_canvas();
-        edits_.emplace_back(expected.layer, cost, StrokeEdit{brush, {}});
+        edits_.emplace_back(expected.layer, cost, StrokeEdit{brush, paint.width, {}});
         contact_ = Contact{event.pointer, &canvas, limits_.max_bytes - cost};
     } else if (event.event == Event::Cancel) return {Verdict::Ready, cancel_contact()};
 

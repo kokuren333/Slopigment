@@ -28,13 +28,13 @@ void Workspace::Impl::finish_stroke() {
 
 core::Result Workspace::Impl::stabilized_ink(InkEvent e) {
     const auto tail=stabilizer.process(e,stabilization);
-    if (!tail) return session.mapped_ink(e,tip);
+    if (!tail) return session.mapped_ink(e,tip,width_response);
 
     // Complete the old edge with its own pressure before the turn, break
     // or release. A rejected append must not be followed by another event.
-    const auto edge=session.mapped_ink({Event::Move,e.pointer,*tail},tip);
+    const auto edge=session.mapped_ink({Event::Move,e.pointer,*tail},tip,width_response);
     if (edge.verdict!=Verdict::Ready) return edge;
-    auto result=session.mapped_ink(e,tip);
+    auto result=session.mapped_ink(e,tip,width_response);
     result.damage.include(edge.damage);
     return result;
 }
@@ -52,10 +52,9 @@ Result Workspace::Impl::stroke(Packet p) {
     if (e) {
         auto& s=e->sample;
         if (!pos) s.pressure=0;
-        if (s.pressure) {
-            const unsigned raw=pressure ? s.pressure : 65535u;
-            s.pressure=static_cast<std::uint16_t>(std::max(1u,raw*unsigned(strength)/100u));
-        }
+        // Width needs the calibrated pressure, even at fixed opacity. Keep the
+        // original pre-interpolation rounding untouched for fixed-width lines.
+        if (!width_response.enabled) s.pressure=width_response.opacity(s.pressure);
 #ifdef SLOPIGMENT_LIVEPAINT
         if (e->event==Event::Begin) {
             r.verdict=services.brush.begin(session);
@@ -67,7 +66,7 @@ Result Workspace::Impl::stroke(Packet p) {
             }
         }
 #endif
-        const auto result=stabilization ? stabilized_ink(*e) : session.mapped_ink(*e,tip);
+        const auto result=stabilization ? stabilized_ink(*e) : session.mapped_ink(*e,tip,width_response);
 #ifdef SLOPIGMENT_LIVEPAINT
         if (result.committed) services.brush.track(doc.target());
 #endif
@@ -202,7 +201,7 @@ Result Workspace::Impl::pointer(Packet p) {
                     filter=input::InputFilter(services.curve);
                     const bool eraser=ws.tool()==C::Eraser;
                     tip={size/2,0,eraser};
-                    strength=eraser ? 100 : density;
+                    width_response={pressure_width,pressure,static_cast<std::uint8_t>(eraser ? 100 : density)};
 #ifdef SLOPIGMENT_LIVEPAINT
                     services.brush.track(doc.target());
 #endif

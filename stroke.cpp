@@ -40,12 +40,26 @@ void Bounds::include(Bounds other) {
     bottom = std::max(bottom, other.bottom);
 }
 
-Stroke::Stroke(Canvas& canvas, Brush brush) : canvas_(canvas), erase_(brush.eraser), radius_(brush.radius) {
+std::uint16_t WidthDynamics::opacity(std::uint16_t pressure) const {
+    if (!pressure) return 0;
+    const unsigned level = pressure_opacity ? pressure : 65535u;
+    return static_cast<std::uint16_t>(std::max(1u, level * density / 100u));
+}
+
+int WidthDynamics::spacing(Brush brush) const {
+    // Even a large tip can shrink to radius one between sparse input points.
+    if (enabled) return 1;
+    return brush.spacing ? brush.spacing : std::max(1, brush.radius / 4);
+}
+
+Stroke::Stroke(Canvas& canvas, Brush brush, WidthDynamics width)
+    : canvas_(canvas), erase_(brush.eraser), width_(width), radius_(brush.radius) {
     if (radius_ < 1 || radius_ > Canvas::max_radius)
         throw std::invalid_argument("radius must be in 1..1024");
     if (brush.spacing < 0 || brush.spacing > radius_)
         throw std::invalid_argument("spacing must be in 0..radius");
-    step_ = unit * (brush.spacing ? brush.spacing : std::max(1, radius_ / 4));
+    if (!width.valid()) throw std::invalid_argument("density must be in 1..100");
+    step_ = unit * width.spacing(brush);
     next_ = step_;
 }
 
@@ -133,12 +147,19 @@ void Stroke::Edit::paint(std::size_t offset, std::size_t count, std::uint16_t al
 }
 
 Bounds Stroke::stamp(int cx, int cy, std::uint16_t pressure) {
+    int radius = radius_;
+    if (width_.enabled) {
+        // Same positive pressure endpoints and round-half-up as brush::Dynamics.
+        // The calibrated range 1..65535 maps to 1..radius_, never to zero.
+        radius = 1 + ((radius_ - 1) * (pressure - 1) + 32767) / 65534;
+        pressure = width_.opacity(pressure);
+    }
     const int x0 = (cx + pixel / 2) / pixel;
     const int y0 = (cy + pixel / 2) / pixel;
-    const Bounds box{std::max(0, x0 - radius_), std::max(0, y0 - radius_),
-                     std::min(canvas_.width_, x0 + radius_ + 1),
-                     std::min(canvas_.height_, y0 + radius_ + 1)};
-    const std::int64_t r = radius_ * pixel;
+    const Bounds box{std::max(0, x0 - radius), std::max(0, y0 - radius),
+                     std::min(canvas_.width_, x0 + radius + 1),
+                     std::min(canvas_.height_, y0 + radius + 1)};
+    const std::int64_t r = radius * pixel;
     const auto outer = (r + pixel / 2) * (r + pixel / 2);
     const auto inner = (r - pixel / 2) * (r - pixel / 2);
     const auto band = outer - inner;

@@ -11,6 +11,19 @@ struct Brush {
     bool eraser=false;
 };
 
+// Opt-in on a live, calibrated contact. Off keeps Sample::pressure as
+// coverage, including the caller's existing density mapping. On uses the
+// calibrated pressure for radius and maps opacity independently at each dab.
+struct WidthDynamics {
+    bool enabled{};
+    bool pressure_opacity{true};
+    std::uint8_t density{100}; // 1..100 percent
+
+    [[nodiscard]] bool valid() const { return density >= 1 && density <= 100; }
+    [[nodiscard]] std::uint16_t opacity(std::uint16_t pressure) const;
+    [[nodiscard]] int spacing(Brush brush) const;
+};
+
 // Conservative, half-open redraw rectangle in canvas coordinates.
 struct Bounds {
     int left{}, top{}, right{}, bottom{};
@@ -22,7 +35,7 @@ struct Bounds {
 // Changes are immediately visible via Canvas::alpha. Ending the object keeps them.
 class Stroke {
 public:
-    Stroke(Canvas& canvas, Brush brush);
+    Stroke(Canvas& canvas, Brush brush, WidthDynamics width = {});
     Stroke(const Stroke&) = delete;
     Stroke& operator=(const Stroke&) = delete;
 
@@ -41,6 +54,7 @@ private:
     };
     Canvas& canvas_;
     bool erase_=false;
+    WidthDynamics width_;
     int radius_;
     std::int64_t step_{}, next_{};
     Sample previous_{};

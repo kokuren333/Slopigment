@@ -14,6 +14,7 @@ inline constexpr Route studio_routes[]{
     partial({"workbench.Local.ZoomOut","view.wheel","ticks",workbench::ZoomOut,-1}),
     partial({"workbench.Local.ZoomIn","view.wheel","ticks",workbench::ZoomIn,1}),
     unsupported("workbench.Local.Pressure", workbench::Pressure),
+    unsupported("workbench.Local.PressureWidth", workbench::PressureWidth),
     unsupported("workbench.Local.SwapTone", workbench::SwapTone),
     partial({"workbench.Local.DocumentInfo","document.state","",workbench::DocumentInfo}),
     {"workbench.Local.Opacity","layer.opacity","opacity",workbench::Opacity},

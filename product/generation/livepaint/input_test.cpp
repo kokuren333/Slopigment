@@ -147,6 +147,103 @@ void faint_coverage() {
     s.check(14,10,scale(tint,65535,32767));
 }
 
+void pressure_width(Rgba16 color) {
+    constexpr int width = 181, height = 49, y = 24;
+    Sheet s(width,height);
+    auto& ui = s.ui;
+    CHECK(ui.command(gui::Size20).verdict == Verdict::Ready);
+    CHECK(ui.activate(wb::Tone+5).verdict == Verdict::Ready && ui.density() == 50);
+    s.select(color);
+    auto toggle = [&] {
+        const auto target = s.doc.target();
+        const bool prior = ui.pressure_width_enabled();
+        wb::tests::click(ui,gui::EditMenu);
+        CHECK(ui.find(wb::PressureWidth) && ui.find(wb::PressureWidth)->checked == prior);
+        wb::tests::click(ui,wb::PressureWidth);
+        CHECK(!ui.menu() && ui.pressure_width_enabled() != prior && s.doc.target() == target);
+    };
+    auto line = [&](A end) {
+        CHECK(s.pen(A::Down,12,y,0).damage.empty() && !s.doc.drawing());
+        CHECK(ui.activate(gui::EditMenu).verdict == Verdict::Busy);
+        for (int x : {12,36,90,144,168})
+            CHECK(s.pen(A::Update,x,y,x == 90 ? 1024u : 128u).verdict == Verdict::Ready);
+        CHECK(s.pen(end,168,y,0).committed == (end == A::Up));
+        CHECK(!s.doc.drawing() && !ui.inking());
+        ui.idle();
+    };
+    auto pixels = [&] {
+        std::vector<Rgba16> values;
+        for (int row = 0; row < height; ++row)
+            for (int x = 0; x < width; ++x) values.push_back(s.pixel(x,row));
+        return values;
+    };
+    const auto blank = pixels();
+    for (bool opacity : {true,false}) {
+        if (!opacity) wb::tests::click(ui,wb::Pressure);
+        CHECK(ui.pressure_enabled() == opacity && !ui.pressure_width_enabled());
+        // Off: compare all channels and every pixel with the previous fixed
+        // spacing, including density rounding BEFORE pressure interpolation.
+        Canvas original(width,height);
+        Stroke fixed(original,{10});
+        for (int x : {12,36,90,144,168})
+            fixed.append({x,y,std::uint16_t(x == 90 || !opacity ? 32767 : 4096),true});
+        line(A::Up);
+        CHECK(has_color(s.doc) == (color == blue));
+        for (int row = 0; row < height; ++row)
+            for (int x = 0; x < width; ++x)
+                CHECK(s.pixel(x,row) == scale(color,65535,original.alpha(x,row)));
+        CHECK(ui.command(gui::Undo).committed && pixels() == blank);
+
+        toggle();
+        line(A::Cancel);
+        CHECK(!s.doc.undo_depth() && pixels() == blank);
+        line(A::Up);
+        CHECK(s.doc.undo_depth() == 1 && has_color(s.doc) == (color == blue));
+        CHECK(s.pixel(24,y).a == (opacity ? 4096 : 32767));
+        CHECK(!s.pixel(24,y+5).a && s.pixel(90,y+8).a == 32767 && !s.pixel(156,y+5).a);
+        const auto ink = pixels();
+        CHECK(ui.command(gui::Undo).committed && pixels() == blank);
+        toggle(); // Redo uses the captured dynamics, not the current checkbox.
+        CHECK(ui.command(gui::Redo).committed && pixels() == ink);
+        CHECK(ui.command(gui::Undo).committed);
+    }
+
+    // Eraser shares the width response, but never the brush's 50% density.
+    line(A::Up);
+    const auto before = pixels();
+    CHECK(ui.key(desktop::Key::Eraser).verdict == Verdict::Ready);
+    toggle();
+    line(A::Cancel);
+    CHECK(pixels() == before);
+    line(A::Up);
+    CHECK(s.doc.undo_depth() == 2 && !s.pixel(24,y).a && !s.pixel(90,y+8).a);
+    CHECK(s.pixel(24,y+5).a == 32767 && s.pixel(156,y+5).a == 32767);
+    const auto erased = pixels();
+    CHECK(ui.command(gui::Undo).committed && pixels() == before);
+    CHECK(ui.command(gui::Redo).committed && pixels() == erased);
+}
+
+void width_with_wet_paint() {
+    Sheet s(140,40);
+    s.select(blue);
+    s.dot(12,20);
+    CHECK(s.ui.command(gui::Size20).verdict == Verdict::Ready);
+    wb::tests::click(s.ui,gui::EditMenu);
+    wb::tests::click(s.ui,wb::PressureWidth);
+    wb::tests::click(s.ui,wb::Pressure);
+    CHECK(s.ui.set_stabilization(s.doc.target(),100) == Verdict::Ready);
+    s.select(red,65535,65535,true);
+    s.pen(A::Down,12,20,128);
+    s.pen(A::Update,40,20,128);
+    CHECK(s.pen(A::Update,70,20,0).damage.empty()); // break, reset pickup
+    s.pen(A::Update,100,20,1024);
+    CHECK(s.pen(A::Up,100,20,0).committed);
+    s.check(40,20,blue); // fixed opacity also preserves the original pickup strength
+    s.check(40,25,{});
+    s.check(70,20,{});
+    s.check(100,28,red);
+}
+
 void tile_crossing() {
     static_assert(Canvas::side == color::Surface::tile_side);
     constexpr int edge = Canvas::side, inside = 16;
@@ -438,6 +535,9 @@ void input_tests() {
     layers_of_paint();
     first_pressure();
     faint_coverage();
+    pressure_width({0,0,0,65535});
+    pressure_width(blue);
+    width_with_wet_paint();
     tile_crossing();
     pressure_and_pickup();
     pickup_sites();

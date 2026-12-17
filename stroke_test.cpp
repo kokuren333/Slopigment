@@ -81,6 +81,39 @@ void interpolation_and_phase() {
     CHECK(grid.alpha(26, 10) == 17000 && grid.alpha(26, 12) == 1000);
 }
 
+void pressure_width() {
+    Canvas c(161, 75);
+    CHECK(rejects([&] { Stroke invalid(c, {12}, {true, true, 0}); }));
+    CHECK(rejects([&] { Stroke invalid(c, {12}, {true, true, 101}); }));
+    Stroke pen(c, {32}, {true, false, 50});
+    CHECK(pen.append({8, 37, 0, true}).empty());
+    // Sparse samples: a one-pixel radius must not leave gaps at the normal
+    // spacing of a radius-32 brush. Opacity stays at 50% across the ramp.
+    pen.append({8, 37, 1, true});
+    pen.append({48, 37, 1, true});
+    for (int x = 8; x <= 48; ++x) {
+        CHECK(c.alpha(x, 37) == 32767);
+        CHECK(c.alpha(x, 38) && !c.alpha(x, 39));
+    }
+    pen.append({112, 37, 65535, true});
+    CHECK(c.alpha(112, 37) == 32767);
+    CHECK(c.alpha(112, 69) && !c.alpha(112, 70));
+    CHECK(c.alpha(80, 53) && !c.alpha(80, 60)); // a real interpolated width
+    pen.cancel();
+    CHECK(c.tile_count() == 0);
+
+    // A stationary peak widens a dot. The latest (lighter) pressure starts
+    // the next move without retracting the already committed peak.
+    Stroke dot(c, {10}, {true, true, 50});
+    dot.append({20, 37, 1, true});
+    CHECK(c.alpha(20, 37) == 1 && !c.alpha(20, 40));
+    dot.append({20, 37, 65535, true});
+    dot.append({20, 37, 1, true});
+    dot.append({140, 37, 1, true});
+    CHECK(c.alpha(20, 45) == 32767);
+    CHECK(c.alpha(60, 37) == 1 && !c.alpha(60, 39));
+}
+
 void fractional_coverage() {
     // 9:12:15 triangle, five equal intervals. Check against a dense calculation
     // using distances in pixels, including the partially covered edge pixels.
@@ -224,6 +257,7 @@ int main() {
         contact_and_release();
         interruptions();
         interpolation_and_phase();
+        pressure_width();
         fractional_coverage();
         batching_and_translation();
         tiles_and_cancel();

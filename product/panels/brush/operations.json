@@ -57,7 +57,7 @@
     "previewDefaults": {"profile": "Vary", "pressure": 65535},
     "read": ["Tools", "Workspace::diameter()", "Workspace::stabilization()", "BrushPanel::preview()", "sample(tools, preview)"],
     "size": "太さは原稿px単位の公称直径。Workspaceのサイズ命令が成功するとTools.radius_pxに半分を設定",
-    "canvas": "Studio は確定した前景色、混色、拾う量、塗布量、手ぶれ補正を着筆時に反映。太さは原稿の指定値で固定。実筆圧と原稿の濃度を使う",
+    "canvas": "Studio は確定した前景色、混色、拾う量、塗布量、手ぶれ補正を着筆時に反映。原稿の太さは既定で固定。編集メニューで線幅・濃度への筆圧反映を別々に選べる。見本の模擬筆圧は原稿に使わない",
     "sample": "209×64の別紙。模擬筆圧と筆圧変化の3設定は見本専用。帯から拾う距離依存の混色は原稿の線形混色と異なる",
     "history": "原稿の版とUndoは不変。元の設定値を記録し、戻すときも絶対指定する"
   },

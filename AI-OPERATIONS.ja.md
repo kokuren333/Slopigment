@@ -38,14 +38,14 @@ Studio の「ファイル」→「ローカル共有　MCP / CLI」で原稿ご�
 
 `slopigment_assistant guide` と MCP の `slopigment://assistant/getting-started` から同じ手順を取得できる。`catalog.search` で実行可能な操作を絞り、`catalog.describe` で型、前提、履歴、例、GUI との対応を確認する。単体モードの操作は 45 件。CLI の `--jsonl` と MCP の `tools/call` が同じ操作定義を使用する。MCP では各行の `op` を `name`、`args` を `arguments` に指定する。
 
-`catalog.coverage` には未接続の入口も含む。`id` は入口を識別する。実行時は `bindings[].operation` を呼び、`path` と `value` を参照して引数を組み立てる。値が `null` なら個別の説明と現在の状態を確認する。GUI の 254 件には同じ処理に届く複数のボタンやキーが含まれる。
+`catalog.coverage` には未接続の入口も含む。`id` は入口を識別する。実行時は `bindings[].operation` を呼び、`path` と `value` を参照して引数を組み立てる。値が `null` なら個別の説明と現在の状態を確認する。GUI の 255 件には同じ処理に届く複数のボタンやキーが含まれる。
 
 | `access` | GUI 件数 | 助手からできること |
 | --- | ---: | --- |
 | `bound` | 71 | 指定条件で対応操作を実行 |
 | `partial` | 39 | 説明の範囲のみ。例として合成提案の比較、採用、却下、中止 |
 | `gui_only` | 89 | 画面内の移動、確認カード、Codex MCP の接続と許可、文字編集中の操作、生成画像の表示切替、F8 の作画方法と添付の選択など。助手の操作 ID なし |
-| `unsupported` | 51 | 外部への送信、モデル選択、生成画像の採否、ファイル選択などは未対応 |
+| `unsupported` | 52 | 実原稿の筆圧線幅切替、外部への送信、モデル選択、生成画像の採否、ファイル選択などは未対応 |
 | `reserved` | 4 | 旧設定と旧題材の予約。現在のボタンとして公開しない |
 
 ### 手ぶれ補正を指定する

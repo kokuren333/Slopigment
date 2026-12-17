@@ -20,6 +20,7 @@ Workspace::Impl::Impl(Session& s,Services config,const Impl* old,bool imported)
         density=old->density;
         previous=old->previous;
         pressure=old->pressure;
+        pressure_width=old->pressure_width;
         stabilization=old->stabilization;
         services.curve=old->services.curve;
         fold_brush=old->fold_brush;
@@ -249,6 +250,8 @@ Result Workspace::Impl::execute(Item item) {
         std::swap(density,previous);
     } else if (id==Pressure) {
         pressure=!pressure;
+    } else if (id==PressureWidth) {
+        pressure_width=!pressure_width;
     } else if (id==Stabilization && preview) {
         r.verdict=set_stabilization(model.target,*preview);
     } else if (id==Fit || id==Actual) {
@@ -376,6 +379,7 @@ Verdict Workspace::set_stabilization(Target expected,int value) {
     return status;
 }
 bool Workspace::pressure_enabled() const { return impl_->pressure; }
+bool Workspace::pressure_width_enabled() const { return impl_->pressure_width; }
 double Workspace::zoom() const { return impl_->l.magnification(); }
 bool Workspace::unsaved() const {
     return impl_->unsaved || impl_->project_changed();

@@ -171,7 +171,7 @@ struct Workspace::Impl {
     LayerInfo selected{};
     std::size_t first{}, capacity{}, selection{};
     Id focus{control(C::Canvas)}, hover{}, menu{}, restore_focus{};
-    bool keyboard{}, menu_focus{}, unsaved{}, pressure{true}, undo_ready{};
+    bool keyboard{}, menu_focus{}, unsaved{}, pressure{true}, pressure_width{}, undo_ready{};
     bool fold_brush{}, fold_inspector{}, fold_nav{};
     int size{12}, density{100}, previous{50}, stabilization{};
     int pan_x{}, pan_y{};
@@ -182,7 +182,7 @@ struct Workspace::Impl {
     input::detail::Capture capture;
     Stabilizer stabilizer;
     Brush tip{};
-    int strength{};
+    WidthDynamics width_response{};
     Text status, note;
 
     explicit Impl(Session&, Services, const Impl* previous = nullptr, bool imported = false);

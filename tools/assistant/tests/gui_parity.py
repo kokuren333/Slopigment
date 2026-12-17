@@ -36,13 +36,15 @@ def contract(p, lines):
     mcp = {"preview.mcpMenu", "preview.mcpView", "preview.mcpPropose"}
     creation = {"aiworkspace.Command."+name for name in
                 "Paint Retouch Background Canvas Document Composite Attach Remove1 Remove2 Remove3".split()}
-    connected = visited - creation
+    width = "workbench.Local.PressureWidth"
+    assert width in visited and rows[width]["access"] == "unsupported"
+    connected = visited - creation - {width}
     previous = connected - mcp
     added = image | sharing | files | {"studio.stabilization"}
     assert len(added) == 21 and added <= previous and len(previous - added) == 227
     assert len(previous) == 248 and mcp <= connected
     assert len(connected) == 251 and len(creation) == 10 and creation <= visited
-    assert visited == rows.keys() and len(visited) == 261
+    assert visited == rows.keys() and len(visited) == 262
 
 
 def brush_samples(p, lines):

@@ -145,6 +145,31 @@ void studio_color() {
     }
 }
 
+void studio_pressure_width() {
+    App app;
+    const auto& ui = *app.workbench();
+    const auto& doc = app.session().document();
+    click(app,wb::Actual);
+    click(app,gui::Size20);
+    click(app,gui::EditMenu);
+    CHECK(app.bounds(wb::PressureWidth).visible() && !ui.pressure_width_enabled());
+    click(app,wb::PressureWidth);
+    CHECK(ui.pressure_width_enabled() && ui.pressure_enabled() && !app.unsaved());
+    click(app,wb::Pressure);
+    CHECK(!ui.pressure_enabled() && ui.pressure_width_enabled());
+    const auto paper = ui.layout().visible;
+    const int u = x(paper), v = y(paper);
+    const auto at = ui.layout().pixel_at(u,v).value();
+    pen(app,A::Down,u,v,1);
+    pen(app,A::Up,u,v,0,11,false);
+    const auto& ink = doc.layers().canvas(1);
+    CHECK(ink.alpha(at.x,at.y) == 65535 && !ink.alpha(at.x,at.y+2));
+    mouse(app,A::Down,u+30,v);
+    mouse(app,A::Up,u+30,v,false);
+    CHECK(ink.alpha(at.x+30,at.y+8) == 65535 && !ink.alpha(at.x+15,at.y));
+    CHECK(doc.undo_depth() == 2);
+}
+
 void closed_dock() {
     App app;
     const auto& doc = app.session().document();
@@ -344,6 +369,7 @@ void typed_parity() {
 int main() {
     try {
         slopigment::studio::livepaint_test::studio_color();
+        slopigment::studio::livepaint_test::studio_pressure_width();
         slopigment::studio::livepaint_test::closed_dock();
         slopigment::studio::livepaint_test::typed_parity();
         slopigment::studio::livepaint_test::input_tests();

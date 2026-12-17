@@ -428,7 +428,10 @@ def audit(p):
     assert len(new) == 21 and new <= gui.keys()
     # The original 220 GUI sources now include two more partial bindings
     # (OpenFile and Ctrl+O). All previously callable actions remain audited.
-    connected = {k:r for k,r in gui.items() if r["kind"] == "gui" and k not in CREATION}
+    width = "workbench.Local.PressureWidth"
+    assert gui[width]["access"] == "unsupported" and not gui[width]["bindings"]
+    original = {k:r for k,r in gui.items() if r["kind"] == "gui" and k != width}
+    connected = {k:r for k,r in original.items() if k not in CREATION}
     previous = {k:r for k,r in connected.items() if k not in MCP}
     prior = {k:r for k,r in previous.items() if k not in new}
     assert len(prior) == 220 and Counter(r["status"] for r in prior.values()) == dict(
@@ -456,11 +459,11 @@ def audit(p):
         bound=71, partial=39, gui_only=79, unsupported=51, reserved=4)
     assert len(CREATION) == 10 and all(gui[k]["kind"] == "gui" and gui[k]["access"] == "gui_only"
                                       and gui[k]["gap"] and not gui[k]["bindings"] for k in CREATION)
-    assert counts["gui"] == dict(total=254, bound=71, partial=39, unbound=144)
-    assert Counter(r["access"] for r in gui.values() if r["kind"]=="gui") == dict(
+    assert len(original) == 254 and Counter(r["access"] for r in original.values()) == dict(
         bound=71, partial=39, gui_only=89, unsupported=51, reserved=4)
-    assert counts["all"] == dict(total=375, bound=136, partial=59, unbound=180)
-    assert len(rows) == 375 and len(ops) == 45
+    assert counts["gui"] == dict(total=255, bound=71, partial=39, unbound=145)
+    assert counts["all"] == dict(total=376, bound=136, partial=59, unbound=181)
+    assert len(rows) == 376 and len(ops) == 45
     gaps = [k for k, r in rows.items() if r["status"] == "unbound"]
     # Even a bound source ID must use its operation and pass that schema.
     sources = list(rows)
