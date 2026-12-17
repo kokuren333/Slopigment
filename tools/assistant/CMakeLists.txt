@@ -13,7 +13,7 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/inventory.json" ASSISTANT_INVENTORY)
 string(REPLACE "\n" ")s3_inventory\"\nR\"s3_inventory(" ASSISTANT_INVENTORY "${ASSISTANT_INVENTORY}")
 configure_file(inventory.hpp.in inventory.hpp @ONLY)
 
-add_library(assistant_core STATIC catalog.cpp dispatch.cpp
+add_library(assistant_core STATIC catalog.cpp dispatch.cpp brush_profiles.cpp
     input.cpp workflow.cpp render.cpp project.cpp protocol.cpp)
 if(TARGET assistant_json)
     add_library(assistant_schema STATIC schema.cpp)
@@ -59,7 +59,7 @@ if(BUILD_TESTING)
     add_test(NAME assistant_unit COMMAND assistant_unit)
     # Only the independent black-box and source audit tests use a Python standard library.
     find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
-    foreach(suite IN ITEMS executable cli mcp examples input stabilization brush_profile workflow routes bounds inventory docs export project)
+    foreach(suite IN ITEMS executable cli mcp examples input stabilization brush_profile brush_registry workflow routes bounds inventory docs export project)
         add_test(NAME assistant_${suite}
             COMMAND "${Python3_EXECUTABLE}" -I -B -S
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/acceptance.py" "${suite}"

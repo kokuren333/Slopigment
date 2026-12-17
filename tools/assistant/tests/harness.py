@@ -14,7 +14,7 @@ EXPECTED = set("""
 catalog.capabilities catalog.search catalog.describe catalog.example catalog.guide catalog.coverage
 document.create document.state document.render document.export project.save project.open
 layer.create layer.select layer.visible layer.lock layer.opacity history.undo history.redo
-brush.set brush.profile brush.stabilization color.density color.pick pen.samples pen.ink pen.cancel pen.last
+brush.set brush.profile brush.presets brush.register brush.stabilization color.density color.pick pen.samples pen.ink pen.cancel pen.last
 pressure.control pressure.line pressure.preview workspace.state workspace.render workspace.control
 workspace.key workspace.resize view.pan view.wheel view.render
 proposal.prepare proposal.dispatch proposal.receive proposal.compare proposal.accept

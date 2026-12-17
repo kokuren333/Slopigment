@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "assistant.hpp"
-#include "brush_profile.hpp"
+#include "product/presets/module.hpp"
 #include "inventory.hpp"
 #include "product/gui/studio_actions.hpp"
 #include <algorithm>
@@ -104,32 +104,59 @@ Json brush_schema() {
 }
 Json profile_name_schema() {
     Array ids;
-    for (auto name : profiles::names) ids.emplace_back(name);
-    return choices(std::move(ids), "指定時は標準ペンの値に戻してから、同じ呼出しの項目を上書きします。");
+    for (auto name : pen_presets::stock_ids) ids.emplace_back(name);
+    return choices(std::move(ids), "標準ペンの旧指定。値を読み直してから、同時に送った項目を上書きします。");
+}
+Json profile_id_schema() {
+    return text(1,static_cast<int>(pen_presets::max_id_bytes),"brush.presets または brush.register が返す ID。");
 }
 Json tip_shape_schema() {
     Array ids;
-    for (const auto& shape : profiles::shapes) ids.emplace_back(shape.first);
+    for (const auto& shape : pen_presets::tip_shapes) ids.emplace_back(shape.first);
     return choices(std::move(ids), "丸、線画、ぼかし、平筆の筆先。");
 }
-Object profile_fields() {
-    return {{"profile",profile_name_schema()},
-            {"radius",integer(1,1024,"文書 px、太さはこの値の 2 倍。")},
-            {"spacing",integer(0,1024,"半径以下の文書 px。0 は自動。筆圧で線幅を変えるときは実効間隔 1 px。")},
+Object paint_fields() {
+    Array modes;
+    for (const auto& mode : pen_presets::deposition_modes) modes.emplace_back(mode.first);
+    return {{"deposition",choices(std::move(modes),"均一か移動に応じた重ね付き。ウェットと重ね付きは併用不可。")},
+            {"wet",boolean("選択層の着筆前の色を拾う。")},
+            {"pickup",integer(0,65535,"ウェット時の拾う量。")},
+            {"deposit",integer(0,65535,"塗布量。")}};
+}
+Object pen_fields(int max_radius) {
+    return {{"radius",integer(1,max_radius,"文書 px、太さはこの値の 2 倍。")},
+            {"spacing",integer(0,max_radius,"半径以下。0 は自動、筆圧による線幅変化時は実効 1 px。")},
             {"stabilization",strength()},
             {"shape",tip_shape_schema()},
             {"grain",integer(0,100,"原稿座標に固定した紙目。0 は紙目なし。")},
             {"pressureWidth",boolean("筆圧を太さに反映する。")},
             {"pressureOpacity",boolean("筆圧を濃度に反映する。")}};
 }
+Object profile_fields() {
+    auto fields = pen_fields(1024);
+    fields.merge(paint_fields());
+    fields.emplace("profile",profile_name_schema());
+    fields.emplace("id",profile_id_schema());
+    return fields;
+}
 Json profile_output_schema() {
-    auto fields = profile_fields();
-    fields.at("profile") = choices(profile_name_schema().at("enum").list(),
-        "最後に選んだ標準ペン。調整後も同じ ID のまま。");
+    auto fields = pen_fields(1024);
+    fields.emplace("profile",profile_id_schema());
     fields.emplace("effectiveSpacing",integer(1,1024,"実効間隔。"));
     fields.emplace("density",integer(1,100,"全体の濃度。消しゴムは常に 100%。"));
     fields.emplace("tool",choices({"brush","eraser","hand","picker"}));
-    return record(std::move(fields));
+    Array needed;
+    for (const auto& [key, rule] : fields) needed.emplace_back(key);
+    fields.merge(paint_fields()); // Default stock profiles keep their legacy result shape.
+    return object(std::move(fields),std::move(needed));
+}
+Json registered_pen_schema() {
+    auto settings = pen_fields(32);
+    settings.merge(paint_fields());
+    return record({{"id",profile_id_schema()},
+                   {"label",text(1,static_cast<int>(pen_presets::max_name_bytes),"表示名。ファイル名ではありません。")},
+                   {"stock",boolean("標準ペンなら真。")},
+                   {"settings",record(std::move(settings),"未調整の登録値。")}});
 }
 Json proposal_schema() {
     return record({{"request",counter(0,UINT64_MAX)},{"phase",choices({"idle","prepared","pending",
@@ -370,15 +397,30 @@ const std::vector<Operation>& catalog() {
         bind("slopigment.Brush.radius","radius",nullptr,"ink");
         bind("slopigment.Brush.spacing","spacing",nullptr,"ink");
         bind("api.SessionOptions.brush","radius");
-        add("brush.profile","単体助手でペン種、筆先、紙目、線幅・濃度への筆圧反映を設定・確認する。",
+        add("brush.profile","標準・登録ペンを選び、筆先、紙目、筆圧、付着方式や混色を設定する。",
             &Engine::brush_profile,object(profile_fields()),profile_output_schema(),
-            {new_doc,step("brush.profile",Object{{"profile","pencil"},{"shape","round"},{"grain",55}}),
+            {new_doc,step("brush.profile",Object{{"profile","pencil"},{"shape","round"},{"grain",55},{"deposition","buildup"}}),
                 pen,step("document.render"),step("brush.profile")},
-            "settings","単体助手のブラシ設定のみ。描画道具の選択、色、全体濃度は変えない。",no_history,
-            string(idle)+"引数なしで現設定を取得。標準ペンの選択時は設定を読み直す。Studio 共有接続では使えない。",
+            "settings","単体の筆設定のみ。描画道具、前景色、全体濃度は変えない。",no_history,
+            string(idle)+"id または旧 profile の一方で元の設定を読み直す。空引数は照会。Studio 共有接続では使えない。",
             {"synthetic.pen","synthetic.mouse"});
         bind("slopigment.Brush.shape","shape",nullptr,"ink");
         bind("slopigment.Brush.grain","grain",nullptr,"ink");
+        bind("slopigment.Brush.deposition","deposition",nullptr,"ink");
+        add("brush.presets","単体プロセスの標準・登録ペンの ID と元の設定を取得する。",
+            &Engine::brush_presets,object(),record({{"presets",array(registered_pen_schema(),
+                static_cast<int>(pen_presets::stock_ids.size()),
+                static_cast<int>(pen_presets::stock_ids.size() + pen_presets::custom_limit))}}),
+            {step("brush.presets")},"read","なし",no_history,"文書不要。共有原稿のペン一覧は取得しません。");
+        add("brush.register","渡された .slpreset のテキストからブラシを単体プロセスに登録する。ファイルは読まない。",
+            &Engine::brush_register,record({{"preset",text(1,static_cast<int>(pen_presets::max_bytes),
+                "UTF-8 の .slpreset 本文。最大 16 KiB。パス・URLは渡さない。")}}),
+            record({{"added",boolean("新規登録なら真。同じ元設定の場合は偽。")},
+                    {"preset",registered_pen_schema()},
+                    {"ignoredColors",integer(0,static_cast<int>(pen_presets::max_colors),"適用しなかった色見本の件数。")}}),
+            {step("brush.register",Object{{"preset",R"preset({"version":1,"name":"Test pen","brush":{"radius_px":3,"stabilization":0,"wet":false,"pickup":0,"deposit":65535}})preset"}})},
+            "settings","この単体プロセスの一覧だけ。選択、原稿、ファイル、色見本は変更しない。",no_history,
+            "文書不要。描画中・筆圧測定中、共有原稿には使えません。");
         constexpr auto setting = brush_panel::stabilization;
         add(string(setting.operation),"次の一筆から手ぶれ補正を設定する。ブラシと消しゴムの生入力に適用。",
             &Engine::brush_stabilization,record({{string(setting.path),strength()}}),brush_schema(),
@@ -635,6 +677,9 @@ Json Operation::describe() const {
     if (group() != "catalog") {
         for (auto e : {"no_document","busy","stale_target","calibrating"}) errors.emplace_back(e);
     }
+    if (id == "brush.register")
+        for (auto e : {"invalid_preset","missing_brush","registry_full","preset_conflict"}) errors.emplace_back(e);
+    if (id == "brush.profile") errors.emplace_back("unknown_preset");
     if (id == "document.create") errors.emplace_back("document_exists");
     if (group() == "project") {
         errors.emplace_back("invalid_project");
@@ -816,6 +861,8 @@ string guide() {
            "brush.stabilization の value は整数 0〜100%。初期値は 0。pen.samples の座標だけを補正し、"
            "補正済みの pen.ink には適用しません。現在値は document.state の brush.stabilization で確認できます。"
            "筆圧 0 と欠測は線を区切ります。離筆前は pen.cancel、確定後は history.undo と history.redo。"
+           "brush.presets で標準・登録ペンの ID を取得できます。brush.register へ .slpreset の UTF-8 本文を渡し、"
+           "brush.profile の id で選びます。単体プロセスの設定で、共有原稿やファイルには書き込みません。"
            "document.render は行優先。墨のみは gray16 で黒 0、白 65535。カラー原稿は線形 rgba16 です。大きな紙は region で分割し、"
            "document.export で統合 PNG の Base64 を受け取ります。\n"
         << "4. 失敗時は error.code、path、recovery と現在の状態を確認します。"

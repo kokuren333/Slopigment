@@ -410,16 +410,13 @@ def audit(p):
         "preview."+s for s in "pixelPanels fullLayer center topic1 topic2 topic3 model draft confirm poll close".split()}
     # Distinguish tip settings now supported by the standalone API from
     # Studio-only controls. Preserve the original 14-setting regression floor.
-    tips = {"slopigment.Brush.shape", "slopigment.Brush.grain"}
+    tips = {"slopigment.Brush.shape", "slopigment.Brush.grain", "slopigment.Brush.deposition"}
     settings = {k: r for k, r in rows.items() if r["kind"] == "settings"}
     assert all(settings[k]["status"] == "bound" and settings[k]["gap"] is None
                and [(b["operation"], b["path"], b["effect"]) for b in settings[k]["bindings"]]
                    == [("brush.profile", k.rsplit(".", 1)[-1], "ink")] for k in tips)
-    deposition = "slopigment.Brush.deposition"
-    assert settings[deposition]["status"] == "unbound" and settings[deposition]["gap"]
-    assert not settings[deposition]["bindings"]
-    assert counts["settings"] == dict(total=17, bound=11, partial=5, unbound=1)
-    previous_settings = Counter(r["status"] for k, r in settings.items() if k not in tips | {deposition})
+    assert counts["settings"] == dict(total=17, bound=12, partial=5, unbound=0)
+    previous_settings = Counter(r["status"] for k, r in settings.items() if k not in tips)
     previous_groups = {"gui": old_counts, "settings": previous_settings}
     for kind, expected in baseline.items():
         group = previous_groups.get(kind, counts[kind])
@@ -475,8 +472,8 @@ def audit(p):
     assert len(original) == 254 and Counter(r["access"] for r in original.values()) == dict(
         bound=71, partial=39, gui_only=89, unsupported=51, reserved=4)
     assert counts["gui"] == dict(total=255, bound=71, partial=39, unbound=145)
-    assert counts["all"] == dict(total=379, bound=138, partial=59, unbound=182)
-    assert len(rows) == 379 and len(ops) == 46
+    assert counts["all"] == dict(total=379, bound=139, partial=59, unbound=181)
+    assert len(rows) == 379 and len(ops) == 48
     gaps = [k for k, r in rows.items() if r["status"] == "unbound"]
     # Even a bound source ID must use its operation and pass that schema.
     sources = list(rows)

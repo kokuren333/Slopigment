@@ -332,6 +332,9 @@ if __name__ == "__main__":
     if suite == "brush_profile":
         from brush_profile_checks import brush_profile_checks
         suites[suite] = brush_profile_checks
+    if suite == "brush_registry":
+        from brush_registry_checks import brush_registry_checks
+        suites[suite] = brush_registry_checks
     if suite == "workflow":
         from workflow_checks import workflow_checks
         suites[suite] = workflow_checks

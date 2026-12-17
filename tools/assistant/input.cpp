@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "assistant.hpp"
+#include "product/generation/api.hpp"
 #include <algorithm>
 #include <cstdlib>
 
@@ -230,6 +231,12 @@ Json Engine::batch(const Json& args, Route kind) {
 
     Bounds damage;
     try {
+        if (route == Route::Idle) {
+            // Set only the detached session's paint. Core applies the same
+            // wet/pickup/flow rules as Studio and captures them on Begin.
+            slopigment::studio::generation::set_paint(*session, {
+                {0,0,0,65535}, brush_pickup, brush_deposit, brush_wet});
+        }
         const auto draw = [&](InkEvent event) {
             const auto result = session->mapped_ink(event,live,width);
             require_ready(result);
