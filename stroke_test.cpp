@@ -6,6 +6,7 @@
 #include <cmath>
 #include <iostream>
 #include <utility>
+#include <vector>
 
 using namespace slopigment;
 
@@ -230,6 +231,59 @@ void ink_dynamics() {
         for (int x=0; x<129; ++x) CHECK(a.alpha(x,y) == b.alpha(x,y));
 }
 
+void buildup_flow() {
+    const Brush glaze{4, 2, false, TipShape::Round, 0, Deposition::Buildup};
+    constexpr auto force = std::uint16_t{65535};
+    constexpr auto flow = std::uint16_t{32768};
+    constexpr Sample first{14, 63, force, true}, last{174, 63, force, true};
+    Canvas a(200, 128), b(200, 128), c(200, 128);
+    Stroke sparse(a, glaze, {}, flow), dense(b, glaze, {}, flow), batched(c, glaze, {}, flow);
+    sparse.append(first);
+    // 2px spacing, 4px radius: alpha = round(flow * 2 / 18).
+    CHECK(a.alpha(14, 63) == 3641);
+    for (int i = 0; i < 16; ++i)
+        CHECK(sparse.append({14, 63, static_cast<std::uint16_t>(1000 + 2000 * i), true}).empty());
+    CHECK(sparse.append(first).empty() && a.alpha(14, 63) == 3641);
+    CHECK(sparse.append({15, 63, force, true}).empty()); // no non-grid stamp
+    CHECK(!sparse.append(last).empty());
+    std::vector<Sample> samples;
+    for (int x = first.x; x <= last.x; ++x) {
+        const Sample sample{x, 63, force, true};
+        dense.append(sample);
+        samples.push_back(sample);
+    }
+    for (std::size_t i = 0; i < samples.size(); i += 16)
+        batched.append(std::span(samples).subspan(i, std::min<std::size_t>(16, samples.size() - i)));
+    for (int y = 58; y <= 68; ++y) {
+        for (int x = 0; x < 200; ++x)
+            CHECK(a.alpha(x, y) == b.alpha(x, y) && a.alpha(x, y) == c.alpha(x, y));
+    }
+    const auto single = a.alpha(64, 63);
+    CHECK(single > 10000 && single < 17000);
+    CHECK(sparse.append(last).empty()); // exact grid endpoint painted once
+    sparse.append(first);
+    CHECK(a.alpha(64, 63) > single && a.alpha(64, 63) < 32768);
+    sparse.cancel();
+    CHECK(!a.tile_count() && !sparse.active());
+
+    Stroke none(a, glaze, {}, 0);
+    CHECK(none.append(first).empty() && none.append(last).empty() && !a.tile_count());
+    Stroke uniform(a, {4, 2}, {}, 0); // flow argument is irrelevant to Uniform
+    uniform.append(first);
+    uniform.append(last);
+    uniform.append(first);
+    CHECK(a.alpha(64, 63) == force);
+    uniform.finish();
+    Stroke erase(a, {4, 2, true, TipShape::Soft, 100, Deposition::Buildup}, {}, 0);
+    erase.append(first);
+    CHECK(a.alpha(14, 63) == 0);
+    erase.cancel();
+    CHECK(a.alpha(14, 63) == force);
+    CHECK(rejects([&] {
+        Stroke invalid(a, {1, 0, false, TipShape::Round, 0, static_cast<Deposition>(255)});
+    }));
+}
+
 void fractional_coverage() {
     // 9:12:15 triangle, five equal intervals. Check against a dense calculation
     // using distances in pixels, including the partially covered edge pixels.
@@ -376,6 +430,7 @@ int main() {
         pressure_width();
         expressive_tips();
         ink_dynamics();
+        buildup_flow();
         fractional_coverage();
         batching_and_translation();
         tiles_and_cancel();

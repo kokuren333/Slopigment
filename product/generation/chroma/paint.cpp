@@ -65,7 +65,7 @@ class ColorStroke {
             : brush(tip), paint(value), load(value.foreground), mask(w, h),
               // Erasing needs a solid, positive mask; tint and shape are
               // applied only to painting, never to the eraser.
-              path(mask, tip.eraser ? Brush{tip.radius, tip.spacing} : tip, value.width) {}
+              path(mask, tip.eraser ? Brush{tip.radius, tip.spacing} : tip, value.width, value.deposit) {}
         bool wet() const { return !brush.eraser && paint.wet && paint.pickup; }
     };
     // Includes room for both maps and a possible coverage backup after a gap.
@@ -135,7 +135,9 @@ class ColorStroke {
                 const auto base = read(before, ink, x, y);
                 const auto current = live ? live->pixels[i] : base;
                 const auto next = w.brush.eraser ? color::mix_swatches(base, {}, coverage)
-                    : color::source_over(deposit(w.load, w.paint.deposit, coverage), base);
+                    // For buildup the mask already includes flow per dab.
+                    : color::source_over(deposit(w.load, w.brush.builds_up() ? 65535 : w.paint.deposit,
+                                                 coverage), base);
                 if (current == next) continue;
                 if (!change) {
                     if (changes_.size() >= capacity) return {Verdict::Invalid, {}, false, true};

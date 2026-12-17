@@ -6,6 +6,7 @@
 
 namespace slopigment {
 enum class TipShape : std::uint8_t { Round, Soft, Flat, Ink };
+enum class Deposition : std::uint8_t { Uniform, Buildup };
 
 struct Brush {
     int radius = 1;   // pixels, 1..Canvas::max_radius
@@ -13,9 +14,14 @@ struct Brush {
     bool eraser=false;
     TipShape shape{TipShape::Round};
     std::uint8_t grain{}; // 0..100, fixed to document pixels; erasers stay solid
+    Deposition deposition{Deposition::Uniform};
+
+    [[nodiscard]] constexpr bool builds_up() const {
+        return !eraser && deposition == Deposition::Buildup;
+    }
 
     [[nodiscard]] constexpr bool valid_tip() const {
-        return shape <= TipShape::Ink && grain <= 100;
+        return shape <= TipShape::Ink && grain <= 100 && deposition <= Deposition::Buildup;
     }
 };
 
@@ -46,7 +52,9 @@ struct Bounds {
 // Changes are immediately visible via Canvas::alpha. Ending the object keeps them.
 class Stroke {
 public:
-    Stroke(Canvas& canvas, Brush brush, WidthDynamics width = {});
+    // In Buildup only, flow controls each distance-based dab. The first
+    // sample paints immediately; there is no extra final or stationary dab.
+    Stroke(Canvas& canvas, Brush brush, WidthDynamics width = {}, std::uint16_t flow = 65535);
     Stroke(const Stroke&) = delete;
     Stroke& operator=(const Stroke&) = delete;
 
@@ -61,12 +69,14 @@ private:
     struct Edit {
         Canvas::Tile* live{};
         std::unique_ptr<Canvas::Tile> before; // null for newly allocated tiles
-        void paint(std::size_t offset, std::size_t count, std::uint16_t alpha);
+        void paint(std::size_t offset, std::size_t count, std::uint16_t alpha, bool buildup);
     };
     Canvas& canvas_;
     bool erase_=false;
     TipShape shape_;
     std::uint8_t grain_;
+    bool buildup_;
+    std::uint16_t flow_;
     WidthDynamics width_;
     int radius_;
     std::int64_t step_{}, next_{};
