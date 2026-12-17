@@ -435,6 +435,9 @@ bool App::poll([[maybe_unused]] bool window_visible) {
     const bool file_busy = saving() || reading();
     if (load_.valid()) poll_project();
     else if (read_.valid()) poll_open();
+#ifdef SLOP_PANEL_host
+    else if (read_preset_.valid()) poll_preset();
+#endif
     if (saving()) poll_save();
     // Cancel can dismiss a read before its worker retires. A menu opened in
     // that interval must regain its file actions without a second visit.

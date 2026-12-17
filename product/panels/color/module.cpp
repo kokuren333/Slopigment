@@ -197,13 +197,27 @@ void ColorPanel::sync(Rgba16 ink) {
 Result ColorPanel::commit(Tools& tools, const Command& command) {
     const auto next = choice(state_, command);
     if (!next) return reject(Verdict::Invalid);
-    if (*next == state_.current) return {true, false, Verdict::Ready, {}};
+    return apply(tools, *next, std::holds_alternative<Swap>(command));
+}
+
+Result ColorPanel::select_preset(Tools& tools, surface::Id id) {
+    const auto index = id - FirstPreset;
+    if (!tools.palette || index >= tools.palette->size()) return reject(Verdict::Invalid);
+    const auto rgb = (*tools.palette)[index];
+    // A preset specifies RGB only: never round a host's finer alpha to a byte.
+    const auto& old = state_.current;
+    const Srgba8 p{static_cast<std::uint8_t>(rgb >> 16), static_cast<std::uint8_t>(rgb >> 8),
+                   static_cast<std::uint8_t>(rgb), old.srgb.a};
+    return apply(tools, {detail::hsv(p, old.hsv.h), p, detail::linear_ink(p, old.ink.a)}, false);
+}
+
+Result ColorPanel::apply(Tools& tools, const Swatch& next, bool swap) {
+    if (next == state_.current) return {true, false, Verdict::Ready, {}};
     // Moving hue on a neutral or editing the hidden choice at alpha zero
     // should not discard the last distinct painted color.
-    if (next->ink != state_.current.ink || std::holds_alternative<Swap>(command))
-        state_.previous = state_.current;
-    state_.current = *next;
-    tools.foreground = next->ink;
+    if (next.ink != state_.current.ink || swap) state_.previous = state_.current;
+    state_.current = next;
+    tools.foreground = next.ink;
     return {true, true, Verdict::Ready, {}};
 }
 
@@ -237,7 +251,7 @@ Result ColorPanel::route(Context& c, Tools& tools, const Input& input) {
             return reject(Verdict::Busy);
         const auto verdict = detail::check(c, tools, input.expected);
         if (verdict != Verdict::Ready || drag_->target != input.expected ||
-            state_.current.ink != tools.foreground) {
+            state_.current.ink != tools.foreground || displayed_palette_ != tools.palette) {
             drag_.reset();
             auto error = reject(verdict == Verdict::Ready ? Verdict::Stale : verdict);
             error.changed = true; // discard the visible preview
@@ -245,18 +259,18 @@ Result ColorPanel::route(Context& c, Tools& tools, const Input& input) {
         }
         const auto id = drag_->id;
         const auto box = drag_->bounds;
-        const auto command = at(id, box, e);
+        const bool button = id == Previous || id >= FirstPreset;
         if (e.kind == E::Move) {
-            if (id == Previous) return {true, false, Verdict::Ready, {}};
-            const auto picked = *choice(state_, command);
+            if (button) return {true, false, Verdict::Ready, {}};
+            const auto picked = *choice(state_, at(id, box, e));
             const bool changed = picked != drag_->preview;
             drag_->preview = picked;
             return {true, changed, Verdict::Ready, {}};
         }
         drag_.reset();
         // Release clears the pressed indicator even on a no-op or a missed button.
-        if (id == Previous && !box.contains(e.x, e.y)) return {true, true, Verdict::Ready, {}};
-        auto result = commit(tools, command);
+        if (button && !box.contains(e.x, e.y)) return {true, true, Verdict::Ready, {}};
+        auto result = id >= FirstPreset ? select_preset(tools, id) : commit(tools, at(id, box, e));
         result.changed = true;
         return result;
     }
@@ -268,12 +282,15 @@ Result ColorPanel::route(Context& c, Tools& tools, const Input& input) {
     if (e.kind == E::Down && !box.contains(e.x, e.y)) return reject(Verdict::Invalid);
     const auto verdict = detail::check(c, tools, input.expected);
     if (verdict != Verdict::Ready) return reject(verdict);
-    if (displayed_ != input.expected || state_.current.ink != tools.foreground)
-        return reject(Verdict::Stale);
-    if (e.kind == E::Activate)
+    if (displayed_ != input.expected || state_.current.ink != tools.foreground ||
+        displayed_palette_ != tools.palette) return reject(Verdict::Stale);
+    if (e.kind == E::Activate) {
+        if (id >= FirstPreset) return select_preset(tools, id);
         return execute(c, tools, input.origin, input.expected, activate(id, state_.current)).result;
+    }
 
-    const auto preview = id == Previous ? state_.current : *choice(state_, at(id, box, e));
+    const auto preview = id == Previous || id >= FirstPreset ? state_.current
+                                                            : *choice(state_, at(id, box, e));
     drag_ = Drag{id, e.pointer, input.origin, input.expected, box, preview};
     return {true, true, Verdict::Ready, {}};
 }

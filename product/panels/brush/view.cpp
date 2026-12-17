@@ -83,7 +83,23 @@ struct Painter {
         else if (on) draw(box, c.chosen);
         if (on) draw(slice(box, box.height - scale(2), scale(2)), enabled ? c.accent : c.dim);
     }
-    void sizes(Rect row, int radius) {
+    void paper(Rect paper, const surface::List* runs) {
+        if (runs) {
+            constexpr int w = StrokeSample::width, h = StrokeSample::height;
+            const auto area = wb::aspect(paper, w, h);
+            const auto x = [&](int i) { return area.x + wb::mul(area.width, i, w); };
+            const auto y = [&](int i) { return area.y + wb::mul(area.height, i, h); };
+            for (const auto& run : *runs) {
+                const auto b = run.bounds;
+                const int left = x(b.x), top = y(b.y);
+                draw({left, top, x(wb::right(b)) - left, y(b.y + 1) - top}, run.rgb);
+            }
+        } else {
+            draw(paper, c.rail);
+            text(paper, u8"見本の設定を確認してください", c.soft, 12);
+        }
+    }
+    void sizes(Rect row, int radius, bool compact = false) {
         constexpr int dots[]{3, 5, 8, 11, 15, 19};
         for (int i = 0; i < 6; ++i) {
             const auto a = static_cast<Action>(id(Action::Size2) + unsigned(i));
@@ -94,12 +110,16 @@ struct Painter {
             hit(a, box, u8"ブラシの太さ " + name + u8" px", selected);
             choice(a, box, selected);
             const auto color = !enabled ? c.dim : selected ? c.accent : c.soft;
+            if (compact) {
+                text(box, name, color, 12);
+                continue;
+            }
             const int bottom = scale(20);
             dot(slice(box, 0, box.height - bottom), scale(dots[i]), color);
             text(slice(box, box.height - bottom, bottom - scale(3)), name, color, 12);
         }
     }
-    void profiles(Rect row, Action profile) {
+    void profiles(Rect row, Action profile, bool live = false) {
         const int a = wb::mul(row.width, 5, 12), b = wb::mul(row.width, 9, 12);
         const auto item = [&](Rect box, Action action, const Text& name) {
             const bool on = action == profile;
@@ -108,19 +128,22 @@ struct Painter {
             text(box, name, !enabled ? c.dim : on ? c.accent : c.soft, 12);
         };
         draw(row, c.rail);
-        item(side(row, 0, a), Action::Vary, u8"太さと濃さ");
+        item(side(row, 0, a), Action::Vary, live ? u8"設定どおり" : u8"太さと濃さ");
         item(side(row, a, b - a), Action::Opacity, u8"太さ固定");
         item(side(row, b, row.width - b), Action::Constant, u8"一定圧");
     }
-    void slider(Rect row, Action action, const Text& label, int value) {
+    void slider(Rect row, Action action, const Text& label, int value, bool compact = false) {
         const int grip = std::clamp(row.height / 2 + scale(1), scale(19), scale(28));
-        const auto bar = slice(row, row.height - grip, grip);
-        const auto header = slice(row, 0, row.height - grip);
-        const int gap = scale(48);
+        const int lead = scale(67);
+        const int gap = scale(compact ? 41 : 48);
+        const auto bar = compact ? side(row, lead, row.width - lead - gap) :
+                                   slice(row, row.height - grip, grip);
+        const auto header = compact ? row : slice(row, 0, row.height - grip);
         const int limit = maximum(action);
         const auto amount = value < 0 || value > limit ? Text(u8"—") :
-            action == Action::Stabilization ? number(value) + u8"%" : wb::amount(value);
-        text(side(header, 0, row.width - gap), label, enabled ? c.soft : c.dim, 13, wb::Align::Start);
+            limit == 100 ? number(value) + u8"%" : wb::amount(value);
+        text(side(header, 0, compact ? lead : row.width - gap), label, enabled ? c.soft : c.dim,
+             compact ? 12 : 13, wb::Align::Start);
         text(side(header, row.width - gap, gap), amount,
              !enabled ? c.dim : held == id(action) ? c.accent : c.ink, 13, wb::Align::End);
         hit(action, bar, label + u8" " + amount);
@@ -133,6 +156,12 @@ struct Painter {
         const int radius = scale(5);
         dot({line.x + length - radius, wb::mid_y(line) - radius, radius * 2, radius * 2},
             radius * 2, !enabled ? c.dim : held == id(action) ? c.focus : c.ink);
+    }
+    void button(Rect box, Action a, const Text& name, bool on, bool available = true) {
+        hit(a, box, name, on);
+        if (!available) out.controls.back().hit.enabled = false;
+        choice(a, box, on);
+        text(box, name, !enabled || !available ? c.dim : on ? c.accent : c.ink, 12);
     }
     void wet(Rect row, bool on) {
         hit(Action::Wet, row, on ? u8"ウェット混色　オン" : u8"ウェット混色　オフ", on);
@@ -149,6 +178,76 @@ struct Painter {
              on && enabled ? c.chosen : c.ink);
     }
 };
+
+// Keep every actual Studio control reachable in the smallest supported dock.
+// Scale shared edges once to avoid fractional-DPI gaps between hit regions.
+void studio(Painter& p, const Tools& t, Preview preview, const surface::List* runs) {
+    const auto box = p.clip;
+    const bool narrow = box.width < p.scale(220);
+    const int inset = p.scale(narrow ? 6 : 10);
+    const int height = std::min(box.height, p.scale(600));
+    int cursor = 0;
+    const auto row = [&](int units) {
+        const int top = wb::mul(height, cursor, 340);
+        cursor += units;
+        return Rect{box.x + inset, box.y + top, box.width - 2 * inset,
+                    wb::mul(height, cursor, 340) - top};
+    };
+    const auto cell = [](Rect r, int i, int count) {
+        const int left = wb::mul(r.width, i, count);
+        return side(r, left, wb::mul(r.width, i + 1, count) - left);
+    };
+
+    auto r = row(22);
+    p.draw(r, c.head);
+    const int right = p.scale(narrow ? 44 : 58);
+    const auto size = t.radius_px > 0 && t.radius_px <= Canvas::max_radius ?
+                      number(t.radius_px * 2) + u8"px" : Text(u8"—");
+    p.text(side(r, 0, r.width - 2 * right), u8"太さ " + size,
+           c.ink, 12, wb::Align::Start);
+    p.button(side(r, r.width - 2 * right, right), Action::Imported, u8"読込",
+             t.pens.active == file_slot, t.pens.original.has_value());
+    p.button(side(r, r.width - right, right), Action::ResetPen, u8"初期化", false);
+    row(2);
+    for (int band = 0; band < 2; ++band) {
+        r = row(22);
+        p.draw(r, c.rail);
+        for (int i = 0; i < 3; ++i) {
+            const auto slot = unsigned(3 * band + i);
+            const auto action = static_cast<Action>(id(Action::Standard) + slot);
+            const auto name = narrow && action == Action::Airbrush ? Text(u8"エア") : Text(pen_names[slot]);
+            p.button(cell(r, i, 3), action, name, t.pens.active == slot);
+        }
+    }
+    r = row(18);
+    const int split = p.scale(54);
+    p.text(side(r, 0, split), u8"筆跡見本", c.ink, 12, wb::Align::Start);
+    p.text(side(r, split, r.width - split), u8"模擬筆圧は見本用", c.soft, 12, wb::Align::End);
+    p.paper(row(44), runs);
+    p.profiles(row(20), preview.profile, true);
+    p.slider(row(20), Action::Pressure, u8"模擬筆圧", preview.pressure, true);
+    row(2);
+    r = row(21);
+    p.draw(r, c.head);
+    p.sizes(r, t.radius_px, true);
+    r = row(21);
+    p.button(cell(r, 0, 2), Action::WidthPressure,
+             t.pressure_width ? u8"線幅：筆圧" : u8"線幅：固定", t.pressure_width);
+    p.button(cell(r, 1, 2), Action::OpacityPressure,
+             t.pressure_opacity ? u8"濃度：筆圧" : u8"濃度：固定", t.pressure_opacity);
+    r = row(22);
+    p.draw(r, c.rail);
+    p.button(cell(r, 0, 4), Action::RoundTip, u8"円形", t.shape == TipShape::Round);
+    p.button(cell(r, 1, 4), Action::InkTip, u8"インク", t.shape == TipShape::Ink);
+    p.button(cell(r, 2, 4), Action::SoftTip, u8"ぼかし", t.shape == TipShape::Soft);
+    p.button(cell(r, 3, 4), Action::FlatTip, u8"平型", t.shape == TipShape::Flat);
+    p.slider(row(20), Action::Grain, u8"紙目", t.grain, true);
+    p.slider(row(20), Action::Stabilization, stabilization_label, t.stabilization, true);
+    p.rule(row(2).y);
+    p.wet(row(22), t.wet);
+    p.slider(row(20), Action::Pickup, u8"拾う量", t.pickup, true);
+    p.slider(row(20), Action::Deposit, u8"塗布量", t.deposit, true);
+}
 } // namespace
 
 const BrushPanel::Cached* BrushPanel::swatch(const Tools& tools, Preview preview) {
@@ -192,9 +291,17 @@ View BrushPanel::render(const Context& ctx, const Tools& tools, Rect box, int dp
     }
     auto shown = tools;
     auto preview = preview_;
+    preview.live = ctx.workspace.has_paint_settings();
+    if (preview.live) preview.density = ctx.workspace.density();
     if (press_ && track(press_->action)) level(press_->action, shown, preview) = press_->value;
     const auto* cached = swatch(shown, preview);
     if (cached) out.paint.reserve(cached->runs.size() + 160);
+    if (preview.live) {
+        out.controls.reserve(operations().size() + studio_operations().size());
+        studio(p, shown, preview, cached ? &cached->runs : nullptr);
+        for (const auto& control : out.controls) hits_.push_back(control.hit);
+        return out;
+    }
     out.controls.reserve(operations().size());
     Layout layout{box, dpi};
     auto row = layout.take(26, 8);
@@ -212,26 +319,11 @@ View BrushPanel::render(const Context& ctx, const Tools& tools, Rect box, int dp
     row = layout.take(21, 8);
     const int split = p.scale(layout.compact ? 54 : 70);
     p.text(side(row, 0, split), u8"筆跡見本", c.ink, layout.compact ? 12 : 13, wb::Align::Start);
-    const bool live = ctx.workspace.has_paint_settings();
-    p.text(side(row, split, row.width - split), live ? u8"模擬筆圧は見本用" :
-           shown.stabilization ? u8"原稿は太さと補正" : u8"原稿には太さのみ",
+    p.text(side(row, split, row.width - split), shown.stabilization ? u8"原稿は太さと補正" : u8"原稿には太さのみ",
            c.soft, 12, wb::Align::End);
 
     const auto paper = layout.take(64, 28);
-    if (cached) {
-        constexpr int w = StrokeSample::width, h = StrokeSample::height;
-        const auto area = wb::aspect(paper, w, h);
-        const auto x = [&](int i) { return area.x + wb::mul(area.width, i, w); };
-        const auto y = [&](int i) { return area.y + wb::mul(area.height, i, h); };
-        for (const auto& run : cached->runs) {
-            const auto b = run.bounds;
-            const int left = x(b.x), top = y(b.y);
-            p.draw({left, top, x(wb::right(b)) - left, y(b.y + 1) - top}, run.rgb);
-        }
-    } else {
-        p.draw(paper, c.rail);
-        p.text(paper, u8"見本の設定を確認してください", c.soft, 12);
-    }
+    p.paper(paper, cached ? &cached->runs : nullptr);
     layout.take(4, 4);
     p.profiles(layout.take(25, 6), preview.profile);
     p.slider(layout.take(38, 16), Action::Pressure,
@@ -259,7 +351,7 @@ View BrushPanel::render(const Context& ctx, const Tools& tools, Rect box, int dp
     p.rule(layout.y());
     p.wet(layout.take(28, 14), shown.wet);
     p.slider(layout.take(38, 16), Action::Pickup,
-             !shown.wet ? u8"拾う量（混色時）" : live ? u8"選択層から拾う量" : u8"帯から拾う量",
+             !shown.wet ? u8"拾う量（混色時）" : u8"帯から拾う量",
              shown.pickup);
     p.slider(layout.take(38, 16), Action::Deposit, u8"塗布量", shown.deposit);
     if (layout.hint)

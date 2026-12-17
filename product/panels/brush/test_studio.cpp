@@ -62,6 +62,126 @@ void set_pin(App& app, int amount) {
     CHECK(inspect(app).at("tools").at("stabilization").as_int() == amount);
 }
 
+// Test the actual Studio path, not only the standalone panel or renderer.
+// Switching pens must not touch the canvas or throw away redo entries.
+void pens() {
+    namespace bp = dock::brush_panel;
+    constexpr std::array<std::string_view, 6> ids{
+        "brush.pen.default", "brush.pen.g", "brush.pen.fine",
+        "brush.pen.pencil", "brush.pen.airbrush", "brush.pen.flat"
+    };
+    App app;
+    app.resize({1200,780,96});
+    const auto& ui = *app.workbench();
+    const auto& doc = app.session().document();
+    const auto& tools = app.dock()->tools();
+    const auto tap = [&](std::string_view op) {
+        (void)app.paint(); // Present the current revision after each Undo/Redo.
+        click(app,control(app,op));
+    };
+    app.key({Key::E});
+    CHECK(app.session().workspace().tool() == desktop::Control::Eraser);
+    app.key({Key::D,true});
+    CHECK(app.dock()->state().active == dock::Kind::Brush);
+    const auto blank = doc.target();
+    for (const int dpi : {96, 120, 192}) {
+        app.resize({960*dpi/96,560*dpi/96,dpi});
+        const auto body = app.dock()->layout().body;
+        std::vector<surface::Rect> bounds;
+        std::set<std::string> names;
+        for (const auto& item : app.dock()->items()) if (item.local) {
+            CHECK(item.action.enabled == (item.operation != "brush.pen.imported"));
+            CHECK(wb::tests::inside(body,item.action.bounds));
+            for (auto other : bounds) CHECK(wb::tests::separate(item.action.bounds,other));
+            CHECK(names.insert(item.operation).second);
+            bounds.push_back(item.action.bounds);
+        }
+        CHECK(bounds.size() == bp::operations().size()+bp::studio_operations().size());
+        for (auto id : ids) CHECK(control(app,id).visible());
+    }
+    app.resize({1200,780,96});
+    tap(ids[1]);
+    CHECK(app.session().workspace().tool() == desktop::Control::Brush);
+    CHECK(tools.shape == TipShape::Ink && tools.pressure_width && tools.pressure_opacity);
+    CHECK(inspect(app).at("tools").at("shape").str() == "ink");
+    tap("brush.grain");
+    tap("brush.shape.soft");
+    tap("brush.pressure.width");
+    tap("brush.pressure.opacity");
+    tap("brush.size.px20");
+    CHECK(tools.grain == 50 && tools.shape == TipShape::Soft && ui.diameter() == 20);
+    CHECK(!ui.pressure_width_enabled() && !ui.pressure_enabled());
+    const auto edits = tools.pen();
+    tap(ids[3]);
+    CHECK(tools.pen() == bp::stock[3]);
+    tap(ids[1]);
+    CHECK(tools.pen() == edits);
+    tap("brush.pen.reset");
+    CHECK(tools.pen() == bp::stock[1] && ui.pressure_width_enabled() && ui.pressure_enabled());
+    CHECK(doc.target() == blank && !doc.undo_depth() && !app.unsaved());
+
+    click(app,wb::Actual);
+    CHECK(ui.zoom() == 1);
+    const int u = x(ui.layout().visible), v = y(ui.layout().visible);
+    const auto at = ui.layout().pixel_at(u,v).value();
+    const auto sample = [&] {
+        std::vector<int> patch;
+        for (int j=-19; j<=19; ++j) for (int i=-19; i<=19; ++i)
+            patch.push_back(layer_pixel(doc,1,at.x+i,at.y+j).a);
+        return patch;
+    };
+    std::vector<std::vector<int>> strokes;
+    for (std::size_t i=0; i<ids.size(); ++i) {
+        const auto rev = doc.target();
+        const auto redo = doc.redo_depth();
+        const auto packets = ui.counters().ink_packets;
+        tap(ids[i]);
+        CHECK(tools.pens.active == i && tools.pen() == bp::stock[i]);
+        CHECK(doc.target() == rev && !doc.undo_depth() && doc.redo_depth() == redo);
+        CHECK(packets == ui.counters().ink_packets);
+        CHECK(ui.pressure_enabled() == tools.pressure_opacity);
+        CHECK(ui.pressure_width_enabled() == tools.pressure_width);
+        CHECK(ui.diameter() == 2*tools.radius_px && ui.stabilization() == tools.stabilization);
+        pen(app,A::Down,u-6,v,128);
+        pen(app,A::Update,u,v,1024);
+        pen(app,A::Update,u+6,v,128);
+        pen(app,A::Up,u+6,v,0,11,false);
+        CHECK(doc.undo_depth() == 1 && !generation::has_color(doc));
+        const auto patch = sample();
+        CHECK(std::ranges::any_of(patch,[](int alpha) { return alpha; }));
+        CHECK(std::ranges::find(strokes,patch) == strokes.end());
+        strokes.push_back(patch);
+        app.key({Key::Z,true});
+        CHECK(!doc.undo_depth() && doc.redo_depth() == 1);
+        CHECK(std::ranges::none_of(sample(),[](int alpha) { return alpha; }));
+        tap(ids[(i+1)%ids.size()]);
+        CHECK(doc.redo_depth() == 1);
+        app.key({Key::Y,true});
+        CHECK(sample() == patch);
+        app.key({Key::Z,true});
+    }
+    // A pending pen (even zero pressure) owns the input. No command may
+    // change its settings, and cancellation restores the document.
+    tap(ids[2]);
+    const auto before = doc.target();
+    const auto state = inspect(app);
+    for (const auto& c : state.at("controls").list()) {
+        if (c.at("operation").str() != ids[3]) continue;
+        const auto command = assistant::dump(c.at("invoke"));
+        pen(app,A::Down,u,v,0);
+        for (int k=0; k<2; ++k) {
+            const auto response = assistant::parse(app.dock_json(command,Origin::Automation));
+            CHECK(response.at("verdict").str() == "busy" && tools.pen() == bp::stock[2]);
+            pen(app,A::Update,u+k,v,512);
+            CHECK(doc.drawing());
+        }
+        app.capture_lost(11);
+        CHECK(!ui.inking() && !doc.drawing() && doc.target() == before && !doc.undo_depth());
+        return;
+    }
+    throw std::runtime_error("missing pencil");
+}
+
 void controls() {
     App app;
     const auto& doc = app.session().document();
@@ -350,6 +470,7 @@ void wet_segments() {
 
 int main() {
     try {
+        pens();
         controls();
         live_paths();
         fitted_mouse();

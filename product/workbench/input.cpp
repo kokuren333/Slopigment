@@ -54,7 +54,7 @@ Result Workspace::Impl::stroke(Packet p) {
         if (!pos) s.pressure=0;
         // Width needs the calibrated pressure, even at fixed opacity. Keep the
         // original pre-interpolation rounding untouched for fixed-width lines.
-        if (!width_response.enabled) s.pressure=width_response.opacity(s.pressure);
+        if (!width_response.enabled) s.pressure=width_response.opacity(s.pressure,tip.shape);
 #ifdef SLOPIGMENT_LIVEPAINT
         if (e->event==Event::Begin) {
             r.verdict=services.brush.begin(session);
@@ -200,7 +200,7 @@ Result Workspace::Impl::pointer(Packet p) {
                     note.clear();
                     filter=input::InputFilter(services.curve);
                     const bool eraser=ws.tool()==C::Eraser;
-                    tip={size/2,0,eraser};
+                    tip={size/2,0,eraser,eraser ? TipShape::Round : shape,eraser ? std::uint8_t{} : grain};
                     width_response={pressure_width,pressure,static_cast<std::uint8_t>(eraser ? 100 : density)};
 #ifdef SLOPIGMENT_LIVEPAINT
                     services.brush.track(doc.target());

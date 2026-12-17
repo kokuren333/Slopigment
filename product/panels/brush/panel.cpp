@@ -27,7 +27,7 @@ int at(Action action, surface::Rect hit, int dpi, int x, int initial) {
     const int limit = maximum(action);
     if (initial >= 0 && initial <= limit && x == line.x + thumb(span, initial, limit)) return initial;
     for (int step : {25, 50, 75}) {
-        const auto value = action == Action::Stabilization ? step : workbench::alpha(step);
+        const auto value = maximum(action) == 100 ? step : workbench::alpha(step);
         if (offset == thumb(span, value, limit)) return value;
     }
     return int((std::int64_t(offset) * limit + span / 2) / span);
@@ -35,7 +35,7 @@ int at(Action action, surface::Rect hit, int dpi, int x, int initial) {
 
 int next_stop(Action action, int value) {
     for (int step : {25, 50, 75, 100}) {
-        const int stop = action == Action::Stabilization ? step : workbench::alpha(step);
+        const int stop = maximum(action) == 100 ? step : workbench::alpha(step);
         if (value < stop) return stop;
     }
     return 0;
@@ -57,6 +57,7 @@ Verdict check(const Context& ctx, Target expected, Origin origin) {
 
 const Operation& operation(Action action) {
     for (const auto& entry : operations()) if (entry.action == action) return entry;
+    for (const auto& entry : studio_operations()) if (entry.action == action) return entry;
     throw std::logic_error("unregistered brush control");
 }
 
@@ -65,18 +66,59 @@ gui::Text BrushPanel::title() const { return u8"ブラシ"; }
 bool BrushPanel::current(const Context& ctx, const Tools& tools) const {
     return press_->target == ctx.target && press_->diameter == ctx.workspace.diameter() &&
            press_->stabilization == ctx.workspace.stabilization() &&
-           tools.stabilization == press_->initial.stabilization && same_brush(tools, press_->initial);
+           (!ctx.workspace.has_paint_settings() ||
+            (tools.pressure_width == ctx.workspace.pressure_width_enabled() &&
+             tools.pressure_opacity == ctx.workspace.pressure_enabled())) &&
+           same_brush(tools, press_->initial);
 }
 
 Result BrushPanel::execute(Context& ctx, Tools& tools, const Command& cmd) {
     const auto status = check(ctx, cmd.expected, cmd.origin);
     if (status != Verdict::Ready) return denied(status);
     if (press_) return denied(Verdict::Busy);
-    const auto entries = operations();
-    const auto entry = std::find_if(entries.begin(), entries.end(), [&](const Operation& op) {
+    const auto matches = [&](const Operation& op) {
         return op.id == cmd.operation && op.version == cmd.version;
-    });
-    if (entry == entries.end()) return denied(Verdict::Invalid);
+    };
+    const auto entries = operations();
+    const auto entry = std::ranges::find_if(entries, matches);
+    if (entry == entries.end()) {
+        const auto studio = studio_operations();
+        const auto pen = std::ranges::find_if(studio, matches);
+        if (pen == studio.end() || !ctx.workspace.has_paint_settings()) return denied(Verdict::Invalid);
+        const auto a = pen->action;
+        auto next = tools;
+        Text message;
+        const bool choose = a >= Action::Standard && a <= Action::Imported;
+        if (choose || a == Action::ResetPen) {
+            if (cmd.value) return denied(Verdict::Invalid);
+            const auto index = choose ? id(a) - id(Action::Standard) : tools.pens.active;
+            const auto settings = next.pens.choose(index, tools.pen(), !choose);
+            if (!settings) return denied(Verdict::Invalid);
+            next.apply(*settings);
+            message = Text(pen_names[index]) + (choose ? u8" を選択" : u8" の設定を戻しました");
+        } else if (a == Action::Grain) {
+            if (!cmd.value || *cmd.value < 0 || *cmd.value > 100) return denied(Verdict::Invalid);
+            next.grain = *cmd.value;
+            message = u8"紙目 " + workbench::number(*cmd.value) + u8"%";
+        } else if (a == Action::WidthPressure || a == Action::OpacityPressure) {
+            if (!cmd.value || (*cmd.value != 0 && *cmd.value != 1)) return denied(Verdict::Invalid);
+            const bool width = a == Action::WidthPressure;
+            (width ? next.pressure_width : next.pressure_opacity) = *cmd.value != 0;
+            message = Text(width ? u8"線幅の筆圧" : u8"濃度の筆圧") + (*cmd.value ? u8" オン" : u8" オフ");
+        } else {
+            if (cmd.value) return denied(Verdict::Invalid);
+            next.shape = a == Action::SoftTip ? TipShape::Soft :
+                         a == Action::FlatTip ? TipShape::Flat :
+                         a == Action::InkTip ? TipShape::Ink : TipShape::Round;
+            message = u8"筆先を変更しました";
+        }
+        const bool changed = !same_brush(tools, next) ||
+                             (choose && ctx.session.workspace().tool() != desktop::Control::Brush);
+        const auto result = ctx.workspace.select_brush_preset(cmd.expected, next, choose);
+        if (result != Verdict::Ready) return denied(result);
+        tools = std::move(next);
+        return {true, changed, Verdict::Ready, std::move(message)};
+    }
     const auto a = entry->action;
     if (a == Action::Stabilization) {
         if (!cmd.value) return denied(Verdict::Invalid);
@@ -111,7 +153,8 @@ Result BrushPanel::execute(Context& ctx, Tools& tools, const Command& cmd) {
     if (cmd.value) return denied(Verdict::Invalid);
     if (a == Action::Vary || a == Action::Opacity || a == Action::Constant) {
         const bool changed = std::exchange(preview_.profile, a) != a;
-        const auto message = a == Action::Vary ? u8"見本の太さと濃さが筆圧で変わります" :
+        const auto message = a == Action::Vary ? (ctx.workspace.has_paint_settings() ? u8"設定どおりの筆圧見本" :
+                                                         u8"見本の太さと濃さが筆圧で変わります") :
                              a == Action::Opacity ? u8"見本の太さを固定しました" :
                              u8"見本の筆圧を一定にしました";
         return {true, changed, Verdict::Ready, message};
@@ -153,6 +196,8 @@ Result BrushPanel::route(Context& ctx, Tools& tools, const Input& input) {
         return denied(status == Verdict::Ready ? Verdict::Stale : status);
     }
     const auto commit = [&](Action action, std::optional<int> value) {
+        if (action == Action::WidthPressure) value = !tools.pressure_width;
+        if (action == Action::OpacityPressure) value = !tools.pressure_opacity;
         const auto& op = operation(action);
         return execute(ctx, tools, {op.id, input.expected, input.origin, value, op.version});
     };

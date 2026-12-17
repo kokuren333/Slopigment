@@ -185,6 +185,28 @@ struct Painter {
                                                           u8"　不透明度 " + wb::amount(previous.ink.a));
     }
 
+    void presets(Rect heading, Rect grid, const std::vector<Pixel>& list, Pixel current) {
+        text(heading, u8"パレット " + number(list.size()) + u8"色　不透明度を保持", colors.soft, 12);
+        const int height = grid.height / ((static_cast<int>(list.size()) + 7) / 8);
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const auto id = FirstPreset + static_cast<surface::Id>(i);
+            const int col = static_cast<int>(i % 8), row = static_cast<int>(i / 8);
+            const int start = col * grid.width / 8;
+            const auto cell = side(slice(grid, row * height, height), start,
+                                   (col + 1) * grid.width / 8 - start);
+            const auto chip = wb::inset(cell, px(1));
+            const auto rgb = list[i];
+            const bool selected = rgb == current;
+            fill(chip, rgb);
+            if (active == id || selected) handle(chip);
+            else frame(chip, colors.edge);
+            const Srgba8 p{static_cast<std::uint8_t>(rgb >> 16), static_cast<std::uint8_t>(rgb >> 8),
+                           static_cast<std::uint8_t>(rgb), 255};
+            out.controls.push_back({{id, cell, enabled}, u8"パレット " + number(i + 1) + u8" " + hex(p),
+                                    "dock.color.palette.select", selected});
+        }
+    }
+
     void numbers(Rect row, const Swatch& value) {
         const auto p = value.srgb;
         const auto& c = colors;
@@ -291,8 +313,9 @@ View ColorPanel::render(const Context& c, const Tools& tools, Rect rect, int dpi
     const auto gate = detail::check(c, tools, c.target);
     dpi = std::clamp(dpi, 48, 768);
     if (drag_ && (gate != Verdict::Ready || drag_->target != c.target || client_ != rect ||
-                  dpi_ != dpi || state_.current.ink != tools.foreground))
+                  dpi_ != dpi || state_.current.ink != tools.foreground || displayed_palette_ != tools.palette))
         drag_.reset();
+    displayed_palette_ = tools.palette;
     client_ = rect;
     dpi_ = dpi;
     displayed_ = gate == Verdict::Ready ? c.target : Target{};
@@ -333,7 +356,10 @@ View ColorPanel::render(const Context& c, const Tools& tools, Rect rect, int dpi
         return slice(rest, rest.height, h);
     };
     draw.out.paint.reserve(12000);
-    draw.out.controls.reserve(6);
+    const auto& presets = tools.palette;
+    const bool show_presets = presets && !presets->empty() && presets->size() <= palette_limit &&
+        std::ranges::all_of(*presets, [](Pixel p) { return p <= 0xffffff; });
+    draw.out.controls.reserve(6 + (show_presets ? presets->size() : 0));
 
     const auto caption = top(px(roomy ? 22 : 20));
     const auto swatches = top(px(roomy ? 36 : 25));
@@ -345,12 +371,24 @@ View ColorPanel::render(const Context& c, const Tools& tools, Rect rect, int dpi
     if (roomy) top(px(20));
     top(px(roomy ? 12 : 8));
 
-    if (compare) last(2 * px(17));
-    const auto labels = last(px(roomy ? 20 : 18));
-    const auto patches = last(px(roomy ? 40 : 30));
-    const auto heading = last(px(roomy ? 26 : 20));
-    draw.fill(last(1), palette.rule);
-    last(px(roomy ? 6 : 2));
+    Rect preset_title{}, grid{};
+    if (show_presets) {
+        const int rows = (static_cast<int>(presets->size()) + 7) / 8;
+        preset_title = top(px(22));
+        grid = top(rows * px(roomy ? 30 : 24));
+        top(px(6));
+    }
+    // Reserve the full palette and HSV controls before the optional proof strip.
+    const bool show_proof = !show_presets || rect.height >= px(400);
+    Rect labels{}, patches{}, heading{};
+    if (show_proof) {
+        if (compare) last(2 * px(17));
+        labels = last(px(roomy ? 20 : 18));
+        patches = last(px(roomy ? 40 : 30));
+        heading = last(px(roomy ? 26 : 20));
+        draw.fill(last(1), palette.rule);
+        last(px(roomy ? 6 : 2));
+    }
     const auto values = last(px(roomy ? 26 : 23));
     last(px(roomy ? 4 : 1));
     const auto alpha = last(px(roomy ? 26 : 22));
@@ -364,7 +402,8 @@ View ColorPanel::render(const Context& c, const Tools& tools, Rect rect, int dpi
     draw.hsv_row(hsv, current.hsv);
     draw.opacity(alpha, current);
     draw.numbers(values, current);
-    draw.proof(heading, patches, labels, visible, compare);
+    if (show_proof) draw.proof(heading, patches, labels, visible, compare);
+    if (show_presets) draw.presets(preset_title, grid, *presets, pack(current.srgb));
     for (const auto& item : draw.out.controls) hits_[item.hit.id] = item.hit.bounds;
     return std::move(draw.out);
 }

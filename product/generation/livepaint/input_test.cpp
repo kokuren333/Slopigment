@@ -366,7 +366,7 @@ void guard_selection() {
     for (const auto t : {Target{56,target.revision,1},Target{55,target.revision+1,1},
                          Target{55,target.revision,2}})
         CHECK(s.ui.select_paint(t,other) == Verdict::Stale);
-    for (const auto bad : {dockui::Tools{{2,0,0,1}},dockui::Tools{blue,0},
+    for (const auto& bad : {dockui::Tools{{2,0,0,1}},dockui::Tools{blue,0},
                           dockui::Tools{blue,1,-1},dockui::Tools{blue,1,0,65536}})
         CHECK(s.ui.select_paint(target,bad) == Verdict::Invalid);
     CHECK(s.pen(A::Down,2,2,0).damage.empty());

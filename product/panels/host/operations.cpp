@@ -94,6 +94,10 @@ std::string Host::request(std::string_view line,Origin origin,bool blocked) {
         out["density_percent"]=workspace_.density();
         out["tools"]=Object{{"radius_px",tools_.radius_px},{"foreground",Array{c.r,c.g,c.b,c.a}},
                            {"stabilization",tools_.stabilization},
+                           {"pressure_width",tools_.pressure_width},{"pressure_opacity",tools_.pressure_opacity},
+                           {"grain",tools_.grain},{"pen_slot",static_cast<int>(tools_.pens.active)},
+                           {"shape",tools_.shape==TipShape::Flat ? "flat" : tools_.shape==TipShape::Soft ? "soft" :
+                                    tools_.shape==TipShape::Ink ? "ink" : "round"},
                            {"wet",tools_.wet},{"lasso",tools_.lasso},
                            {"pickup",tools_.pickup},{"deposit",tools_.deposit}};
         return assistant::dump(out);

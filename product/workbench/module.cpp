@@ -21,6 +21,8 @@ Workspace::Impl::Impl(Session& s,Services config,const Impl* old,bool imported)
         previous=old->previous;
         pressure=old->pressure;
         pressure_width=old->pressure_width;
+        shape=old->shape;
+        grain=old->grain;
         stabilization=old->stabilization;
         services.curve=old->services.curve;
         fold_brush=old->fold_brush;

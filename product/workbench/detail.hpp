@@ -181,6 +181,8 @@ struct Workspace::Impl {
     input::InputFilter filter;
     input::detail::Capture capture;
     Stabilizer stabilizer;
+    TipShape shape{TipShape::Round};
+    std::uint8_t grain{};
     Brush tip{};
     WidthDynamics width_response{};
     Text status, note;

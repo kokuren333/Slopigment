@@ -66,6 +66,57 @@ bool mix_line(StrokeSample& out, const Tools& tools, brush::Settings tip,
         for (int x = 0; x < width; ++x) out.ink.push_back(ink.pixel(x, y));
     return true;
 }
+// Studio preview follows the same fixed/pressure-width split as Workspace.
+// Paint into a tiny, isolated Document, never into a live selection or history.
+bool studio_line(StrokeSample& out, const Tools& tools, Preview preview, const Path& centres,
+                 Rgba16 matte, Rgba16 stripe) {
+    if (tools.grain < 0 || tools.grain > 100 || !valid_stabilization(tools.stabilization) ||
+        preview.density < 1 || preview.density > 100) return false;
+    const Brush tip{tools.radius_px, 0, false, tools.shape, std::uint8_t(tools.grain)};
+    if (!tip.valid_tip()) return false;
+    const WidthDynamics dynamics{tools.pressure_width && preview.profile != Action::Opacity,
+                                 tools.pressure_opacity, std::uint8_t(preview.density)};
+    const core::BrushPaint paint{tools.foreground, std::uint16_t(tools.pickup),
+                                 std::uint16_t(tools.deposit), tools.wet, dynamics};
+    core::Document scratch(1, width, height);
+    if (tools.wet) {
+        const auto target = scratch.target();
+        const auto band = [&](InkEvent e) {
+            return scratch.ink(target, e, Brush{14}, core::BrushPaint{stripe}).verdict == Verdict::Ready;
+        };
+        if (!band({Event::Begin, 1, {86, 0, 65535, true}}) ||
+            !band({Event::Move, 1, {86, height - 1, 65535, true}}) ||
+            !band({Event::End, 1, {}})) return false;
+    }
+    if (preview.pressure) {
+        workbench::Stabilizer stabilizer;
+        const auto target = scratch.target();
+        const auto emit = [&](InkEvent e) {
+            return scratch.ink(target, e, tip, paint).verdict == Verdict::Ready;
+        };
+        const auto step = [&](InkEvent e) {
+            if (const auto tail = stabilizer.process(e, tools.stabilization))
+                if (!emit({Event::Move, 1, *tail})) return false;
+            return emit(e);
+        };
+        for (std::size_t i = 0; i < centres.size(); ++i) {
+            auto s = centres[i];
+            if (!dynamics.enabled) s.pressure = dynamics.opacity(s.pressure, tip.shape);
+            if (!step({i ? Event::Move : Event::Begin, 1, s})) return false;
+        }
+        if (!step({Event::End, 1, {}})) return false;
+    }
+    const auto pixels = scratch.layer_pixels(scratch.target().layer);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const auto ink = pixels.pixel(x, y);
+            out.ink.push_back(ink);
+            const auto pixel = color::to_srgb8(color::source_over(ink, matte));
+            out.rgb.push_back((unsigned(pixel.r) << 16) | (unsigned(pixel.g) << 8) | pixel.b);
+        }
+    }
+    return true;
+}
 } // namespace
 
 std::optional<StrokeSample> sample(const Tools& tools, Preview preview) {
@@ -81,8 +132,8 @@ std::optional<StrokeSample> sample(const Tools& tools, Preview preview) {
     out.ink.reserve(width * height);
     out.rgb.reserve(width * height);
     const auto centres = path(preview);
-    const brush::Settings tip{preview.profile == Action::Opacity ? tools.radius_px : 1,
-                              tools.radius_px};
+    const bool fixed = preview.profile == Action::Opacity || (preview.live && !tools.pressure_width);
+    const brush::Settings tip{fixed ? tools.radius_px : 1, tools.radius_px};
     const brush::Dynamics dynamics(tip);
     for (std::size_t i = 0; i < out.readings.size(); ++i) {
         const auto s = centres[i * half];
@@ -93,6 +144,11 @@ std::optional<StrokeSample> sample(const Tools& tools, Preview preview) {
     constexpr workbench::Palette colors;
     const bool light = 2 * paint.r + 7 * paint.g + paint.b > 3 * paint.a;
     const auto matte = opaque(light ? colors.rail : colors.soft);
+    if (preview.live) {
+        const auto stripe = opaque(light ? colors.dim : colors.track);
+        if (!studio_line(out, tools, preview, centres, matte, stripe)) return {};
+        return out;
+    }
     color::Surface ground(width, height);
     if (tools.wet) {
         const auto stripe = opaque(light ? colors.dim : colors.track);

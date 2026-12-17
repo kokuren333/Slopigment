@@ -4,7 +4,7 @@
 namespace slopigment::studio::dockui::brush_panel {
 std::span<const Operation> operations() noexcept {
     static constexpr Operation entries[]{
-@BRUSH_OPERATIONS@    };
+@BRUSH_operations@    };
     // The standalone workbench can render the pinned operation without
     // linking this panel. Require its operation ID to match the shipped guide.
     static_assert([] {
@@ -13,6 +13,12 @@ std::span<const Operation> operations() noexcept {
                 return entry.id == stabilization.operation && entry.version == 1;
         return false;
     }());
+    return entries;
+}
+
+std::span<const Operation> studio_operations() noexcept {
+    static constexpr Operation entries[]{
+@BRUSH_studio_operations@    };
     return entries;
 }
 

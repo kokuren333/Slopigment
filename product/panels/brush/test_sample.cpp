@@ -125,7 +125,42 @@ void wet_transfer() {
 }
 } // namespace
 
+void studio_samples() {
+    Tools t;
+    const Preview live{Action::Vary,65535,true};
+    // The Studio sample is a separate miniature document, not the legacy
+    // stand-alone replay. Test actual alpha and variation, not just flags.
+    std::vector<std::vector<color::Rgba16>> seen;
+    for (const auto& pen : stock) {
+        t.apply(pen);
+        const auto s = sample(t,live).value();
+        CHECK(!clear(s) && s.ink.size() == w*h && s.rgb.size() == w*h);
+        CHECK(s.ink == sample(t,live)->ink);
+        CHECK(std::ranges::find(seen,s.ink) == seen.end());
+        seen.push_back(s.ink);
+        if (pen.shape == TipShape::Ink) {
+            CHECK(thickness(s,left) < thickness(s,middle));
+            CHECK(pixel(s,left).a < pixel(s,middle).a);
+            CHECK(pixel(s,middle).a == 65535);
+        }
+    }
+    t.apply(stock[3]);
+    t.grain = 0;
+    CHECK(sample(t,live)->ink != seen[3]);
+    t.apply(stock[1]);
+    CHECK(sample(t,{Action::Opacity,65535,true})->ink != seen[1]);
+    CHECK(sample(t,{Action::Constant,65535,true})->ink != seen[1]);
+    CHECK(sample(t,{Action::Vary,65535,true,55})->ink != seen[1]);
+    CHECK(clear(sample(t,{Action::Vary,0,true}).value()));
+    t.wet = true;
+    t.pickup = 65535;
+    CHECK(sample(t,live)->ink != seen[1]);
+    t.grain = 101;
+    CHECK(!sample(t,live));
+}
+
 void sample_tests() {
+    studio_samples();
     pressure_shape();
     fixed_width_coverage();
     input_and_response();

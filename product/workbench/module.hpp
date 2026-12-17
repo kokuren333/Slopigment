@@ -182,6 +182,7 @@ public:
 #ifdef SLOPIGMENT_LIVEPAINT
     // Commit a checked dock selection for future contacts. No document edit.
     [[nodiscard]] Verdict select_paint(Target expected, const dockui::Tools&);
+    [[nodiscard]] Verdict select_brush_preset(Target expected, const dockui::Tools&, bool activate_brush = true);
     [[nodiscard]] bool has_paint_settings() const;
 #endif
 

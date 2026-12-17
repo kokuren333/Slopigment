@@ -75,6 +75,8 @@ Id Host::hit(int x,int y) const {
 
 void Host::sync_tools() {
     tools_.stabilization=workspace_.stabilization();
+    tools_.pressure_width=workspace_.pressure_width_enabled();
+    tools_.pressure_opacity=workspace_.pressure_enabled();
     if (diameter_!=workspace_.diameter()) {
         diameter_=workspace_.diameter();
         tools_.radius_px=diameter_/2;
@@ -85,7 +87,9 @@ void Host::refresh() {
     // No panel rendering, layout or text measurement while ink owns input.
     if (workspace_.inking() || busy()) return;
     const bool brush_changed=diameter_!=workspace_.diameter() ||
-                             tools_.stabilization!=workspace_.stabilization();
+                             tools_.stabilization!=workspace_.stabilization() ||
+                             tools_.pressure_width!=workspace_.pressure_width_enabled() ||
+                             tools_.pressure_opacity!=workspace_.pressure_enabled();
     sync_tools();
     if (!state_.open) return;
     if (brush_changed || rendered_busy_ || rendered_!=session_.document().target() ||
@@ -93,6 +97,36 @@ void Host::refresh() {
         message_.clear();
         rebuild();
     }
+}
+
+Verdict Host::import_preset(Target expected, Tools next, bool apply_brush, bool load_colors) {
+    if (busy()) return Verdict::Busy;
+    if (context().target != expected) return Verdict::Stale;
+    if ((!apply_brush && !load_colors) ||
+        (apply_brush && !catalog_[Kind::Brush]) ||
+        (load_colors && (!catalog_[Kind::Color] || !next.palette || next.palette->empty() ||
+                         next.palette->size() > palette_limit ||
+                         std::ranges::any_of(*next.palette,[](auto rgb) { return rgb > 0xffffffu; }))))
+        return Verdict::Invalid;
+    // Keyboard/shorthand changes can reach File > Open before the next
+    // paint refresh. Remember the actual working pen, not its last frame.
+    sync_tools();
+    auto accepted = tools_;
+    if (apply_brush) {
+        accepted.pens.load(accepted.pen(), next.pen());
+        accepted.apply(next.pen());
+        const auto status = workspace_.select_brush_preset(expected, accepted);
+        if (status != Verdict::Ready) return status;
+    }
+    if (load_colors) accepted.palette = std::move(next.palette);
+    tools_ = std::move(accepted);
+    sync_tools();
+    auto showing = state_;
+    showing.open = true;
+    showing.active = load_colors ? Kind::Color : Kind::Brush;
+    const auto result = arrange(showing);
+    if (!result.changed) rebuild();
+    return result.verdict;
 }
 
 void Host::apply_radius() {
