@@ -66,6 +66,11 @@ if(BUILD_TESTING)
             "$<TARGET_FILE:slopigment_assistant>" "${CMAKE_CURRENT_BINARY_DIR}")
         set_tests_properties(assistant_${suite} PROPERTIES TIMEOUT 90)
     endforeach()
+    add_test(NAME assistant_v2_cli_roundtrip
+        COMMAND "${Python3_EXECUTABLE}" -I -B -S
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/v2_cli_roundtrip.py"
+        "$<TARGET_FILE:slopigment_assistant>")
+    set_tests_properties(assistant_v2_cli_roundtrip PROPERTIES TIMEOUT 45)
 endif()
 
 if(BUILD_TESTING AND TARGET product_gui)
