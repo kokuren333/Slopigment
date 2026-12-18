@@ -13,8 +13,8 @@ SOURCE-FILES.txt の全ファイルは元のGit blobと同一。Apache-2.0の LI
 
 ## 乾式の色付き丸筆
 
-`core::Document::ink` から線形sRGBのpremultiplied RGBA16を使い、紙目なしのRoundで色を描ける。
-着筆時の設定で色付きレイヤーを編集し、対応する丸い消しゴムは色成分とアルファを一緒に落とす。
+`core::Document::ink` から線形sRGBのpremultiplied RGBA16を使い、紙目の有無を問わずRoundで色を描ける。
+着筆時の設定で色付きレイヤーを編集し、対応する紙目なしの丸い消しゴムは色成分とアルファを一緒に落とす。
 他のレイヤーは変更せず、一筆は一回のUndo/Redo。途中の取消ではレイヤーの状態を戻す。
 既存の黒インク経路はそのまま。ウェットな色拾い・選択・保存・GUI/CLIの追加ではない。
 
@@ -42,4 +42,4 @@ ctest --test-dir build -C Release --no-tests=error --output-on-failure
 
 document_smoke は合成原稿の2層で、新しい一筆が対照層を変えないこと、一度のUndoで画素が戻ること、別文書へのメモリ内復元で12,288サンプルが一致することを確認する。Windows/MSVC・実ペン・SLPJ・GUI・CLIはこのシードで未検証。
 
-`dry_color_document` は合成原稿で色付き丸筆、消去、Undo/Redo、取消、他レイヤーが変化しないことを確認する。
+`dry_color_document` は合成原稿で色付き丸筆と紙目付き鉛筆の同一レイヤーでの交差・別タイル、消去、Undo/Redo、取消、他レイヤーが変化しないことを確認する。

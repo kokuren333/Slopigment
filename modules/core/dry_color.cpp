@@ -254,7 +254,9 @@ Bounds Document::exchange_color(Edit& edit, bool forward) noexcept {
 Result Document::color_ink(InkEvent event, Brush brush, BrushPaint paint) {
     constexpr auto base = sizeof(Edit) + 2 * sizeof(void*) + ColorStroke::overhead();
     if (event.event == Event::Begin) {
-        if (brush.shape != TipShape::Round || brush.grain || paint.wet || paint.pickup)
+        // Drawing reuses Stroke's document-space grain in the coverage mask.
+        // The existing solid eraser contract is unchanged.
+        if (brush.shape != TipShape::Round || (brush.eraser && brush.grain) || paint.wet || paint.pickup)
             return {Verdict::Invalid};
         if (!limits_.max_edits || base > limits_.max_bytes) return {Verdict::Invalid, {}, false, true};
         const auto id = layers_.selected_id();

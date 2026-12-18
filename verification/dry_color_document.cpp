@@ -2,6 +2,7 @@
 #include "modules/core/module.hpp"
 #include "test_support.hpp"
 #include <iostream>
+#include <vector>
 
 using namespace slopigment;
 using namespace slopigment::studio;
@@ -18,7 +19,76 @@ static auto pixel(const core::Document& doc, LayerId layer, int x, int y) {
     return doc.layer_pixels(layer).pixel(x, y);
 }
 
+
+static void pencil_on_color_layer() {
+    core::Document doc(2, 128, 64), gray(3, 128, 64), smooth(4, 128, 64);
+    constexpr Brush pencil{5, 1, false, TipShape::Round, 100};
+    constexpr Brush plain{5, 1};
+    constexpr Brush eraser{1, 1, true};
+    constexpr color::Rgba16 black{0, 0, 0, 65535};
+    core::BrushPaint red;
+    red.foreground = {65535, 0, 0, 65535};
+    const auto reference = doc.target().layer;
+    dot(doc, 85, 20);
+    CHECK(doc.create_layer(doc.target()) == Verdict::Ready);
+    const auto layer = doc.target().layer;
+    dot(doc, 90, 30); // Untouched fallback ink in the second tile.
+    dot(doc, 20, 20, {}, red);
+    dot(doc, 24, 20, {}, red); // Nearby but outside the overlapping pencil's center.
+    const auto capture = [&]() {
+        std::vector<color::Rgba16> result;
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 128; ++x)
+                result.push_back(pixel(doc, layer, x, y));
+        return result;
+    };
+    const auto before = capture();
+
+    // Pencil elsewhere on the same already-colored layer. Its coverage must
+    // match the old mono brush, not a silent grain-free Round fallback.
+    dot(gray, 80, 20, pencil);
+    dot(smooth, 80, 20, plain);
+    dot(doc, 80, 20, pencil);
+    bool grain_visible = false;
+    for (int y = 15; y <= 25; ++y) {
+        for (int x = 75; x <= 85; ++x) {
+            const auto with_grain = pixel(gray, gray.target().layer, x, y);
+            const auto without_grain = pixel(smooth, smooth.target().layer, x, y);
+            CHECK(pixel(doc, layer, x, y) == with_grain);
+            grain_visible |= with_grain != without_grain;
+        }
+    }
+    CHECK(grain_visible && pixel(doc, layer, 90, 30) == black);
+    CHECK(pixel(doc, layer, 20, 20) == red.foreground);
+    const auto separated = capture();
+    CHECK(doc.undo(doc.target()).committed && capture() == before);
+    CHECK(doc.redo(doc.target()).committed && capture() == separated);
+
+    // A real overlap darkens red exactly once using the document-space mask.
+    dot(gray, 20, 20, {1, 1, false, TipShape::Round, 100});
+    const Brush overlap{1, 1, false, TipShape::Round, 100};
+    const auto amount = pixel(gray, gray.target().layer, 20, 20);
+    CHECK(amount.a > 0);
+    const auto expected = color::source_over(amount, red.foreground);
+    CHECK(expected != red.foreground);
+    const auto target = doc.target();
+    CHECK(doc.ink(target, {Event::Begin, 1, {20, 20, 65535, true}}, overlap).verdict == Verdict::Ready);
+    CHECK(pixel(doc, layer, 20, 20) == expected);
+    CHECK(doc.ink(target, {Event::Cancel, 1, {}}).verdict == Verdict::Ready);
+    CHECK(doc.target() == target && capture() == separated);
+    dot(doc, 20, 20, overlap);
+    CHECK(pixel(doc, layer, 20, 20) == expected && pixel(doc, layer, 24, 20) == red.foreground);
+    const auto crossed = capture();
+    CHECK(doc.undo(doc.target()).committed && capture() == separated);
+    CHECK(doc.redo(doc.target()).committed && capture() == crossed);
+    dot(doc, 20, 20, eraser);
+    CHECK(pixel(doc, layer, 20, 20) == color::Rgba16{});
+    CHECK(doc.undo(doc.target()).committed && capture() == crossed);
+    CHECK(pixel(doc, reference, 85, 20) == black);
+}
+
 int main() {
+    pencil_on_color_layer();
     core::Document doc(1, 96, 64);
     core::BrushPaint red;
     red.foreground = {65535, 0, 0, 65535};
@@ -68,5 +138,5 @@ int main() {
           == Verdict::Invalid);
     CHECK(!doc.drawing() && doc.target() == target && doc.undo_depth() == depth);
     CHECK(pixel(doc, reference, 20, 20) == black);
-    std::cout << "PASS: dry Round color/eraser, gray fallback, empty RGBA override, Undo/Redo, Cancel\n";
+    std::cout << "PASS: dry Round pencil + color/eraser, gray fallback, empty RGBA override, Undo/Redo, Cancel\n";
 }
