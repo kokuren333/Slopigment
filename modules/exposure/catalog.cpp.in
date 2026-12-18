@@ -1,8 +1,0 @@
-// SPDX-License-Identifier: Apache-2.0
-#include "modules/exposure/module.hpp"
-
-namespace slopigment::studio::exposure {
-std::string_view operations_json() noexcept {
-    return R"exposure(@EXPOSURE_CATALOG@)exposure";
-}
-} // namespace slopigment::studio::exposure

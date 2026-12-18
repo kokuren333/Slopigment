@@ -1,5 +1,0 @@
-// SPDX-License-Identifier: Apache-2.0
-#pragma once
-namespace assistant {
-inline constexpr char inventory_json[] = R"s3_inventory(@ASSISTANT_INVENTORY@)s3_inventory";
-}

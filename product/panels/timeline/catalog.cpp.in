@@ -1,8 +1,0 @@
-// SPDX-License-Identifier: Apache-2.0
-#include "product/panels/timeline/timeline.hpp"
-
-namespace slopigment::studio::dockui::timeline {
-std::string_view operations_json() noexcept {
-    return R"dock_timing(@TIMELINE_OPERATIONS@)dock_timing";
-}
-} // namespace slopigment::studio::dockui::timeline
