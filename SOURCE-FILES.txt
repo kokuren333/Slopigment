@@ -22,7 +22,6 @@ modules/color/module.cpp
 modules/color/module.hpp
 modules/color/test.cpp
 modules/core/layer_pixels.hpp
-modules/core/module.cpp
 modules/core/module.hpp
 modules/input/module.cpp
 modules/input/module.hpp

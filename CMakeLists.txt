@@ -8,7 +8,7 @@ endif()
 
 add_library(slopigment_seed STATIC
     canvas.cpp stroke.cpp layer_model.cpp pigment.cpp
-    modules/brush/module.cpp modules/color/module.cpp modules/core/module.cpp
+    modules/brush/module.cpp modules/color/module.cpp modules/core/module.cpp modules/core/dry_color.cpp
     modules/input/module.cpp modules/rendering/module.cpp)
 target_compile_features(slopigment_seed PUBLIC cxx_std_20)
 target_include_directories(slopigment_seed PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -30,4 +30,5 @@ if(BUILD_TESTING)
     seed_test(input modules/input/test.cpp)
     seed_test(rendering modules/rendering/test.cpp)
     seed_test(document_smoke verification/document_smoke.cpp)
+    seed_test(dry_color_document verification/dry_color_document.cpp)
 endif()
