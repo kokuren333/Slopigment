@@ -301,13 +301,7 @@ Result Document::ink(Target expected, InkEvent event, Brush brush, BrushPaint pa
         use_color = std::holds_alternative<ColorEdit>(edits_.back().action);
     }
 
-    if (use_color) {
-#ifdef SLOPIGMENT_CHROMA
-        return color_ink(event, brush, paint);
-#else
-        return {Verdict::Invalid}; // Standalone ink-only builds.
-#endif
-    }
+    if (use_color) return color_ink(event, brush, paint);
     if (event.event == Event::Begin) {
         // Allocate the history slot before the first stamp. End just publishes it.
         constexpr auto cost = sizeof(Edit) + list_links;
@@ -427,10 +421,8 @@ Result Document::undo(Target expected) {
         layers_.delete_layer(edit.layer);
         layers_.select_layer(expected.layer == edit.layer ? addition->source : expected.layer);
         damage = addition->damage;
-#ifdef SLOPIGMENT_CHROMA
     } else if (std::holds_alternative<ColorEdit>(edit.action)) {
         damage = exchange_color(edit, false);
-#endif
     } else {
         damage = std::get<StrokeEdit>(edit.action).restore();
     }
@@ -456,11 +448,9 @@ Result Document::redo(Target expected) {
                 next->source = fresh;
         }
         damage = addition->damage;
-#ifdef SLOPIGMENT_CHROMA
     } else if (std::holds_alternative<ColorEdit>(edit.action)) {
         if (!editable_layer(edit.layer)) return {Verdict::Invalid};
         damage = exchange_color(edit, true);
-#endif
     } else {
         if (!editable_layer(edit.layer)) return {Verdict::Invalid};
         layers_.select_layer(edit.layer);
