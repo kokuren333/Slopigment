@@ -170,7 +170,8 @@ public:
     desktop::Action activate(desktop::Control control);
     desktop::Action key(desktop::Key key, bool down = true);
     // For hosts which already performed hit testing, zoom mapping and calibration.
-    [[nodiscard]] core::Result mapped_ink(InkEvent event, Brush brush);
+    // Width dynamics, like the brush, are captured only on Begin.
+    [[nodiscard]] core::Result mapped_ink(InkEvent event, Brush brush, WidthDynamics width = {});
     [[nodiscard]] Verdict set_visible(Target, bool);
     [[nodiscard]] Verdict set_opacity(Target, int);
 

@@ -30,7 +30,7 @@ using gui::Keys;
 // this particular presentation. The full identity lives in Item::binding.
 enum Local : Id {
     FoldBrush = 300, FoldInspector, FoldNavigator, Fit, Actual, ZoomOut, ZoomIn,
-    Pressure, SwapTone, DocumentInfo, Opacity,
+    Pressure, SwapTone, DocumentInfo, Opacity, PressureWidth,
     PageUp = gui::Previous, PageDown = gui::Next,
     Tone = 400, Eye = 0x100000, Lock = 0x200000
 };
@@ -169,7 +169,8 @@ public:
     [[nodiscard]] int density() const;
     [[nodiscard]] int stabilization() const; // 0..100. Zero keeps the original input path.
     [[nodiscard]] Verdict set_stabilization(Target expected, int value);
-    [[nodiscard]] bool pressure_enabled() const;
+    [[nodiscard]] bool pressure_enabled() const; // Density only.
+    [[nodiscard]] bool pressure_width_enabled() const;
     [[nodiscard]] double zoom() const; // Actual screen pixels per document pixel.
     [[nodiscard]] bool unsaved() const;
     [[nodiscard]] std::optional<Request> pending() const;
@@ -181,6 +182,7 @@ public:
 #ifdef SLOPIGMENT_LIVEPAINT
     // Commit a checked dock selection for future contacts. No document edit.
     [[nodiscard]] Verdict select_paint(Target expected, const dockui::Tools&);
+    [[nodiscard]] Verdict select_brush_preset(Target expected, const dockui::Tools&, bool activate_brush = true);
     [[nodiscard]] bool has_paint_settings() const;
 #endif
 

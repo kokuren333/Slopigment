@@ -1,0 +1,16 @@
+{
+  "version": 3,
+  "name": "塗り重ね筆",
+  "brush": {
+    "radius_px": 8,
+    "stabilization": 5,
+    "pickup": 0,
+    "deposit": 65535,
+    "wet": false,
+    "shape": "round",
+    "grain": 0,
+    "pressure_width": false,
+    "pressure_opacity": true,
+    "deposition": "buildup"
+  }
+}

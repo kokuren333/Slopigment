@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "product/panels/host/host.hpp"
 #include "modules/docking/module.hpp"
+#include "product/presets/module.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
@@ -75,9 +76,12 @@ Id Host::hit(int x,int y) const {
 
 void Host::sync_tools() {
     tools_.stabilization=workspace_.stabilization();
+    tools_.pressure_width=workspace_.pressure_width_enabled();
+    tools_.pressure_opacity=workspace_.pressure_enabled();
     if (diameter_!=workspace_.diameter()) {
         diameter_=workspace_.diameter();
         tools_.radius_px=diameter_/2;
+        tools_.spacing_px=std::min(tools_.spacing_px,tools_.radius_px);
     }
 }
 
@@ -85,7 +89,9 @@ void Host::refresh() {
     // No panel rendering, layout or text measurement while ink owns input.
     if (workspace_.inking() || busy()) return;
     const bool brush_changed=diameter_!=workspace_.diameter() ||
-                             tools_.stabilization!=workspace_.stabilization();
+                             tools_.stabilization!=workspace_.stabilization() ||
+                             tools_.pressure_width!=workspace_.pressure_width_enabled() ||
+                             tools_.pressure_opacity!=workspace_.pressure_enabled();
     sync_tools();
     if (!state_.open) return;
     if (brush_changed || rendered_busy_ || rendered_!=session_.document().target() ||
@@ -93,6 +99,58 @@ void Host::refresh() {
         message_.clear();
         rebuild();
     }
+}
+
+Result Host::import_preset(Target expected, const presets::Preset& file) {
+    if (busy()) return reject(Verdict::Busy);
+    if (context().target != expected) return reject(Verdict::Stale);
+    const bool apply_brush = file.brush.has_value(), load_colors = !file.colors.empty();
+    if ((!apply_brush && !load_colors) ||
+        (apply_brush && !catalog_[Kind::Brush]) ||
+        (load_colors && (!catalog_[Kind::Color] || file.colors.size() > palette_limit)))
+        return reject(Verdict::Invalid);
+
+    // Workbench shortcuts may commit before the dock next paints. Store the
+    // actual active pen, not its last rendered settings.
+    sync_tools();
+    auto accepted = tools_;
+    bool already_registered = false;
+    if (apply_brush) {
+        const auto registered = accepted.pens.registry.register_preset(file);
+        if (!registered.record) {
+            if (registered.status == presets::RegistrationStatus::Full)
+                return {true,false,Verdict::Invalid,
+                        u8"登録できるブラシは" + gui::number(presets::custom_limit) +
+                        u8"本までです。今の登録内容と色見本は変更していません"};
+            return reject(Verdict::Invalid);
+        }
+        already_registered = registered.status == presets::RegistrationStatus::Existing;
+        const auto chosen = accepted.pens.choose(registered.record->id,accepted.pen());
+        if (!chosen) return reject(Verdict::Invalid);
+        accepted.apply(*chosen);
+    }
+    if (load_colors) {
+        auto palette = std::make_shared<std::vector<std::uint32_t>>();
+        palette->reserve(file.colors.size());
+        for (const auto& c : file.colors)
+            palette->push_back((std::uint32_t(c[0]) << 16) | (std::uint32_t(c[1]) << 8) | c[2]);
+        accepted.palette = std::move(palette);
+    }
+    // No palette or registry mutation before the document contact guard.
+    if (apply_brush) {
+        const auto status = workspace_.select_brush_preset(expected,accepted);
+        if (status != Verdict::Ready) return reject(status);
+    }
+    tools_ = std::move(accepted);
+    sync_tools();
+    auto showing = state_;
+    showing.open = true;
+    showing.active = load_colors ? Kind::Color : Kind::Brush;
+    if (!arrange(showing).changed) rebuild();
+    const auto message = already_registered ? u8"登録済みのブラシを選びました。既存の設定はそのままです" :
+        apply_brush ? u8"ブラシを登録しました。原稿の画素は変更していません" :
+                      u8"色見本を読み込みました。原稿の画素は変更していません";
+    return {true,true,Verdict::Ready,message};
 }
 
 void Host::apply_radius() {

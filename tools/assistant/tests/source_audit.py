@@ -408,8 +408,18 @@ def audit(p):
     assert Counter(gui[k]["status"] for k in legacy) == dict(bound=51, partial=16, unbound=20)
     assert {k for k in legacy if k.startswith("preview.") and gui[k]["status"] == "unbound"} == {
         "preview."+s for s in "pixelPanels fullLayer center topic1 topic2 topic3 model draft confirm poll close".split()}
+    # Distinguish tip settings now supported by the standalone API from
+    # Studio-only controls. Preserve the original 14-setting regression floor.
+    tips = {"slopigment.Brush.shape", "slopigment.Brush.grain", "slopigment.Brush.deposition"}
+    settings = {k: r for k, r in rows.items() if r["kind"] == "settings"}
+    assert all(settings[k]["status"] == "bound" and settings[k]["gap"] is None
+               and [(b["operation"], b["path"], b["effect"]) for b in settings[k]["bindings"]]
+                   == [("brush.profile", k.rsplit(".", 1)[-1], "ink")] for k in tips)
+    assert counts["settings"] == dict(total=17, bound=12, partial=5, unbound=0)
+    previous_settings = Counter(r["status"] for k, r in settings.items() if k not in tips)
+    previous_groups = {"gui": old_counts, "settings": previous_settings}
     for kind, expected in baseline.items():
-        group = old_counts if kind == "gui" else counts[kind]
+        group = previous_groups.get(kind, counts[kind])
         assert tuple(group[key] for key in ("bound", "partial", "unbound")) == expected, kind
     assert {k for k in added if gui[k]["status"]=="partial"} == {"preview.openFile"}
     for key, op in {"api.Session.SessionRaster":"project.open", "product.reload":"project.open",
@@ -428,7 +438,10 @@ def audit(p):
     assert len(new) == 21 and new <= gui.keys()
     # The original 220 GUI sources now include two more partial bindings
     # (OpenFile and Ctrl+O). All previously callable actions remain audited.
-    connected = {k:r for k,r in gui.items() if r["kind"] == "gui" and k not in CREATION}
+    width = "workbench.Local.PressureWidth"
+    assert gui[width]["access"] == "unsupported" and not gui[width]["bindings"]
+    original = {k:r for k,r in gui.items() if r["kind"] == "gui" and k != width}
+    connected = {k:r for k,r in original.items() if k not in CREATION}
     previous = {k:r for k,r in connected.items() if k not in MCP}
     prior = {k:r for k,r in previous.items() if k not in new}
     assert len(prior) == 220 and Counter(r["status"] for r in prior.values()) == dict(
@@ -456,11 +469,11 @@ def audit(p):
         bound=71, partial=39, gui_only=79, unsupported=51, reserved=4)
     assert len(CREATION) == 10 and all(gui[k]["kind"] == "gui" and gui[k]["access"] == "gui_only"
                                       and gui[k]["gap"] and not gui[k]["bindings"] for k in CREATION)
-    assert counts["gui"] == dict(total=254, bound=71, partial=39, unbound=144)
-    assert Counter(r["access"] for r in gui.values() if r["kind"]=="gui") == dict(
+    assert len(original) == 254 and Counter(r["access"] for r in original.values()) == dict(
         bound=71, partial=39, gui_only=89, unsupported=51, reserved=4)
-    assert counts["all"] == dict(total=375, bound=136, partial=59, unbound=180)
-    assert len(rows) == 375 and len(ops) == 45
+    assert counts["gui"] == dict(total=255, bound=71, partial=39, unbound=145)
+    assert counts["all"] == dict(total=379, bound=139, partial=59, unbound=181)
+    assert len(rows) == 379 and len(ops) == 48
     gaps = [k for k, r in rows.items() if r["status"] == "unbound"]
     # Even a bound source ID must use its operation and pass that schema.
     sources = list(rows)

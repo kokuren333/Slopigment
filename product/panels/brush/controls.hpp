@@ -7,7 +7,10 @@ namespace slopigment::studio::dockui::brush_panel {
 enum class Action : surface::Id {
     Size2 = 1, Size4, Size8, Size12, Size20, Size36,
     Vary = 10, Opacity, Constant, Pressure,
-    Wet = 20, Pickup, Deposit, Stabilization
+    Wet = 20, Pickup, Deposit, Stabilization,
+    Standard = 30, Ink, Fine, Pencil, Airbrush, Flat, Imported, ResetPen,
+    Grain = 40, WidthPressure, OpacityPressure, RoundTip, SoftTip, FlatTip, InkTip,
+    Uniform = 48, Buildup, Crossing, LibraryPrevious, LibraryNext
 };
 
 // The pinned slider is a second presentation of the brush panel operation.

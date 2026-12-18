@@ -259,7 +259,13 @@ def docs(p):
         return [[decode(line) for line in block.splitlines()] for block in
                 re.findall(r"^~~~jsonl\n(.*?)^~~~$", text, re.M | re.S)]
 
-    correction, = recipes(guide)
+    profiles, correction = recipes(guide)
+    profile_results = p.both(profiles)
+    assert profile_results[2]["profile"] == "pencil" and profile_results[2]["grain"] == 65
+    assert profile_results[3]["committed"] and profile_results[3]["undoDepth"] == 1
+    assert profile_results[5]["committed"] and profile_results[5]["undoDepth"] == 2
+    assert profile_results[6]["profile"] == "g" and not profile_results[6]["pressureOpacity"]
+    assert min(profile_results[-1]["gray16"]) < 65535
     line = p.both(correction)
     assert line[2]["stabilization"] == 100 and line[3]["drawing"] and not line[3]["committed"]
     assert line[4]["committed"] and line[-1]["target"] == target(1) and line[-1]["undoDepth"] == 1
@@ -323,6 +329,12 @@ if __name__ == "__main__":
     if suite == "stabilization":
         from stabilization_checks import stabilization_checks
         suites[suite] = stabilization_checks
+    if suite == "brush_profile":
+        from brush_profile_checks import brush_profile_checks
+        suites[suite] = brush_profile_checks
+    if suite == "brush_registry":
+        from brush_registry_checks import brush_registry_checks
+        suites[suite] = brush_registry_checks
     if suite == "workflow":
         from workflow_checks import workflow_checks
         suites[suite] = workflow_checks

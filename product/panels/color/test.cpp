@@ -759,6 +759,87 @@ void imported_precision() {
     rig.untouched();
 }
 
+void palette_presets() {
+    using List = std::vector<std::uint32_t>;
+    Rig rig;
+    const auto initial = rig.apply(Set{21, 42, 63, 128});
+    const auto original = rig.render();
+    const auto install = [&](List entries) {
+        rig.tools.palette = std::make_shared<const List>(std::move(entries));
+    };
+    // Never expose a partial set of controls for an out-of-contract list.
+    for (const auto& list : {List{}, List{0x112233, 0x1000000}, List(palette_limit + 1, 0)}) {
+        install(list);
+        same_view(original, rig.render());
+        assert(rig.event(E::Activate, FirstPreset).verdict == Verdict::Invalid);
+    }
+
+    List colors{0x345678, 0x345678, 0x000000, 0xffffff};
+    while (colors.size() < palette_limit) colors.push_back(0x802000 + unsigned(colors.size()));
+    install(colors);
+    for (const int dpi : {48, 96, 119, 144, 192, 768}) {
+        const auto px = [=](int dip) { return (dip * dpi + 48) / 96; };
+        for (const int h : {304, 399, 400, 462, 540, 670}) {
+            const Rect area{17, 23, px(232), px(h)};
+            const auto v = rig.render(area, dpi);
+            assert(v.controls.size() == 6 + palette_limit);
+            readable(v);
+            std::vector<Rect> hits;
+            for (const auto& control : v.controls) {
+                const auto [id, b, enabled] = control.hit;
+                assert(enabled && workbench::intersect(b, area) == b);
+                assert(b.width >= px(20) && b.height >= px(20));
+                for (auto other : hits) assert(!workbench::intersect(b, other).visible());
+                hits.push_back(b);
+                if (id < FirstPreset) continue;
+                assert(control.operation == "dock.color.palette.select");
+                assert(sample(v, mid_x(b), mid_y(b)) == colors.at(id - FirstPreset));
+            }
+            for (const auto& d : v.paint) assert(workbench::intersect(area, d.bounds) == d.bounds);
+        }
+    }
+    assert(rig.apply(Inspect{}) == initial);
+    const auto v = rig.render();
+    const auto first = box(v, static_cast<Id>(FirstPreset));
+    const int x = mid_x(first), y = mid_y(first);
+    const auto down = [&] { assert(rig.event(E::Down, FirstPreset, x, y).verdict == Verdict::Ready); };
+    down();
+    assert(rig.tools.foreground == initial.current.ink);
+    assert(rig.event(E::Up, FirstPreset, right(first), y).verdict == Verdict::Ready);
+    down();
+    assert(rig.event(E::Escape, FirstPreset).changed);
+    assert(rig.apply(Inspect{}) == initial);
+    down();
+    install({0xaa3388});
+    assert(rig.event(E::Up, FirstPreset, x, y).verdict == Verdict::Stale);
+    assert(rig.event(E::Activate, FirstPreset).verdict == Verdict::Stale);
+    rig.render();
+    assert(rig.event(E::Activate, FirstPreset + 1).verdict == Verdict::Invalid);
+    rig.context.busy = true;
+    assert(rig.event(E::Activate, FirstPreset).verdict == Verdict::Busy);
+    rig.context.busy = false;
+    assert(rig.apply(Inspect{}) == initial);
+
+    rig.click(static_cast<Id>(FirstPreset), x, y);
+    const auto chosen = rig.apply(Inspect{});
+    assert((chosen.current.srgb == Srgba8{170, 51, 136, 128}));
+    assert(chosen.current.ink == color::from_srgb8(chosen.current.srgb));
+    assert(chosen.previous == initial.current && rig.render().controls.back().selected);
+    assert(rig.apply(Swap{}).current == initial.current);
+
+    install(colors);
+    rig.tools.foreground = {1, 2, 3, 15001};
+    rig.render(tall);
+    const auto last = FirstPreset + static_cast<surface::Id>(colors.size()) - 1;
+    assert(rig.event(E::Activate, last).changed);
+    assert(rig.tools.foreground == color::mix_swatches({}, color::from_srgb8({128,32,23,255}), 15001));
+    rig.apply(Opacity{0});
+    rig.render();
+    assert(rig.event(E::Activate, FirstPreset).changed && rig.tools.foreground == Rgba16{});
+    assert((rig.apply(Opacity{255}).current.srgb == Srgba8{52, 86, 120, 255}));
+    rig.untouched();
+}
+
 void fractional_sizes() {
     Rig rig;
     rig.apply(Set{255,255,255,0});
@@ -785,6 +866,7 @@ int main() {
     parity();
     keyboard();
     fractional_sizes();
+    palette_presets();
     imported_precision();
     transparent_ink();
     achromatic();

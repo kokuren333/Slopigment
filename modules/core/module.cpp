@@ -154,21 +154,22 @@ std::size_t Document::saved_tile_count() const noexcept {
     return saved_tiles_ + (drawing() ? edits_.back().saved_tiles : 0);
 }
 
-std::optional<Bounds> Document::append(Sample sample) {
+Result Document::append(Sample sample) {
     auto& pen = *contact_;
     if (!sample.contact || !sample.pressure || sample.x < 0 || sample.y < 0 ||
         sample.x >= layers_.width() || sample.y >= layers_.height()) {
         // Passing a gap to Stroke would finish it and discard its backups.
         pen.connected = false;
-        return Bounds{};
+        return {Verdict::Ready};
     }
     auto& edit = edits_.back();
     auto& stroke = std::get<StrokeEdit>(edit.action);
+    if (stroke.brush.builds_up() && !stroke.flow) return {Verdict::Ready};
     if (!pen.connected) {
         constexpr auto cost = sizeof(Segment) + list_links;
-        if (pen.remaining < cost) return std::nullopt;
+        if (pen.remaining < cost) return over_budget();
         pen.remaining -= cost;
-        stroke.segments.emplace_back().live.emplace(*pen.canvas, stroke.brush);
+        stroke.segments.emplace_back().live.emplace(*pen.canvas, stroke.brush, stroke.width, stroke.flow);
         pen.connected = true;
         pen.extent = {};
         pen.touched = 0;
@@ -178,23 +179,34 @@ std::optional<Bounds> Document::append(Sample sample) {
     const auto from = samples.empty() ? sample : samples.back();
     // Stroke ignores exact repetitions, but a new segment must stamp again.
     if (!samples.empty() && from.x == sample.x && from.y == sample.y &&
-        from.pressure == sample.pressure) return Bounds{};
+        from.pressure == sample.pressure) return {Verdict::Ready};
 
+    if (stroke.brush.builds_up()) {
+        // Limit worst-case work before touching this packet's coverage.
+        // As in the color mask, use a conservative Manhattan length.
+        const int spacing = stroke.width.spacing(stroke.brush);
+        const int distance = std::abs(from.x - sample.x) + std::abs(from.y - sample.y);
+        const auto stamps = std::uint64_t(1 + (distance + spacing - 1) / spacing);
+        const int diameter = 2 * stroke.brush.radius + 1;
+        const auto area = stamps * std::min(diameter, layers_.width()) *
+            std::min(diameter, layers_.height());
+        if (area > color::DabPainter::max_area) return {Verdict::Invalid};
+    }
     if (samples.size() == samples.capacity()) {
         const auto old = samples.capacity();
         const auto next = old ? 2 * old : 1;
         // Reallocation briefly holds both buffers. After it completes only
         // the capacity difference stays in use.
-        if (next > pen.remaining / sizeof(Sample)) return std::nullopt;
+        if (next > pen.remaining / sizeof(Sample)) return over_budget();
         samples.reserve(next);
-        if (samples.capacity() > pen.remaining / sizeof(Sample)) return std::nullopt;
+        if (samples.capacity() > pen.remaining / sizeof(Sample)) return over_budget();
         const auto peak = limits_.max_bytes - pen.remaining + samples.capacity() * sizeof(Sample);
         edit.bytes = std::max(edit.bytes, peak);
         pen.remaining -= (samples.capacity() - old) * sizeof(Sample);
     }
     const auto allowance = tile_allowance(from, sample, stroke.brush.radius,
                                           pen.extent, pen.touched);
-    if (allowance > pen.remaining / tile_cost) return std::nullopt;
+    if (allowance > pen.remaining / tile_cost) return over_budget();
     const auto used = limits_.max_bytes - pen.remaining;
     edit.bytes = std::max(edit.bytes, used + allowance * tile_cost);
 
@@ -204,11 +216,11 @@ std::optional<Bounds> Document::append(Sample sample) {
     const auto damage = segment.live->append(sample);
     const auto backups = segment.live->saved_tile_count() - saved;
     const auto added = backups + (pen.canvas->tile_count() - tiles);
-    if (added > allowance) return std::nullopt;
+    if (added > allowance) return over_budget();
     pen.remaining -= added * tile_cost;
     pen.touched += added;
     edit.saved_tiles += backups;
-    return damage;
+    return {Verdict::Ready, damage};
 }
 
 Bounds Document::StrokeEdit::restore() noexcept {
@@ -225,7 +237,7 @@ Bounds Document::StrokeEdit::replay(Canvas& canvas) {
     Bounds damage;
     try {
         for (auto& segment : segments) {
-            segment.live.emplace(canvas, brush);
+            segment.live.emplace(canvas, brush, width, flow);
             damage.include(segment.live->append(segment.samples));
         }
     } catch (...) {
@@ -268,12 +280,17 @@ Result Document::ink(Target expected, InkEvent event, Brush brush, BrushPaint pa
     if (event.event == Event::Begin) {
         if (const auto status = check(expected); status != Verdict::Ready) return {status};
         if (!event.sample.contact || brush.radius < 1 || brush.radius > Canvas::max_radius ||
-            brush.spacing < 0 || brush.spacing > brush.radius)
+            brush.spacing < 0 || brush.spacing > brush.radius ||
+            !brush.valid_tip() || !paint.width.valid())
             return {Verdict::Invalid};
         const auto p = paint.foreground;
-        if (p.r > p.a || p.g > p.a || p.b > p.a) return {Verdict::Invalid};
+        const bool buildup = brush.builds_up();
+        if (p.r > p.a || p.g > p.a || p.b > p.a || (buildup && paint.wet)) return {Verdict::Invalid};
+        // Buildup interprets deposit as dab flow, so solid black does not
+        // need a color-layer promotion simply to paint at low flow.
         use_color = (layers_.has_color() && layer_pixels(expected.layer).is_color()) ||
-            (!brush.eraser && (p != color::Rgba16{0, 0, 0, 65535} || paint.deposit != 65535 || paint.wet));
+            (!brush.eraser && (p != color::Rgba16{0, 0, 0, 65535} ||
+                              (!buildup && paint.deposit != 65535) || paint.wet));
     } else {
         const auto status = check_proposal(target(), expected, false);
         if (status != Verdict::Ready) return {status};
@@ -296,15 +313,18 @@ Result Document::ink(Target expected, InkEvent event, Brush brush, BrushPaint pa
         constexpr auto cost = sizeof(Edit) + list_links;
         if (!limits_.max_edits || cost > limits_.max_bytes) return over_budget();
         auto& canvas = layers_.selected_canvas();
-        edits_.emplace_back(expected.layer, cost, StrokeEdit{brush, {}});
+        edits_.emplace_back(expected.layer, cost, StrokeEdit{brush, paint.width, paint.deposit, {}});
         contact_ = Contact{event.pointer, &canvas, limits_.max_bytes - cost};
     } else if (event.event == Event::Cancel) return {Verdict::Ready, cancel_contact()};
 
     Bounds damage;
     try {
-        const auto change = append(event.sample);
-        if (!change) return over_budget(cancel_contact());
-        damage = *change;
+        auto change = append(event.sample);
+        if (change.verdict != Verdict::Ready) {
+            change.damage = cancel_contact();
+            return change;
+        }
+        damage = change.damage;
     } catch (...) {
         cancel_contact(); // Includes partially stamped tiles on allocation failure.
         throw;

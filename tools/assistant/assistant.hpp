@@ -4,6 +4,7 @@
 #include "modules/integration/module.hpp"
 #include "product/ux/module.hpp"
 #include "product/workbench/stabilizer.hpp"
+#include "product/presets/registry.hpp"
 #include <memory>
 #include <optional>
 #include <set>
@@ -14,6 +15,7 @@ namespace input = slopigment::studio::input;
 namespace ui = slopigment::studio::desktop;
 namespace ux = slopigment::studio::ux;
 namespace core = slopigment::studio::core;
+namespace pen_presets = slopigment::studio::presets;
 using slopigment::Bounds;
 using slopigment::Brush;
 using slopigment::studio::Target;
@@ -80,6 +82,11 @@ private:
 
     Brush brush{6,0,false};
     int stabilization{};
+    pen_presets::PenRegistry brush_registry;
+    string brush_profile_id{pen_presets::stock_ids.front()};
+    int brush_pickup{}, brush_deposit{65535};
+    bool brush_wet{};
+    bool pressure_width{}, pressure_opacity{true};
     slopigment::studio::workbench::Stabilizer stabilizer;
     int density = 100;
     int pan_x = 0, pan_y = 0, zoom = 100;
@@ -107,6 +114,7 @@ private:
     void reset_contact();
     Json calibration_state() const;
     Json settings() const;
+    Json profile_settings() const;
     Json preview_pixels(Bounds area, api::RequestId id = 0) const;
     Json proposal_state() const;
     void check_request(const Json& args) const;
@@ -133,6 +141,9 @@ private:
     Json undo(const Json&);
     Json redo(const Json&);
     Json brush_set(const Json&);
+    Json brush_profile(const Json&);
+    Json brush_presets(const Json&);
+    Json brush_register(const Json&);
     Json brush_stabilization(const Json&);
     Json color_pick(const Json&);
     Json color_density(const Json&);

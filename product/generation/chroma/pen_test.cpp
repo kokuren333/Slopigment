@@ -93,6 +93,126 @@ void coverage(bool on_ink) {
     CHECK(layer_pixel(d, id, 20, 4) == blue);
 }
 
+void expressive_coverage() {
+    // Replay a pressure-sensitive stroke across tile boundaries through
+    // both storage paths. Only Begin supplies the brush; redo must retain it.
+    for (auto tip : {Brush{12, 0, false, TipShape::Flat},
+                     Brush{12, 0, false, TipShape::Soft},
+                     Brush{12, 0, false, TipShape::Round, 90},
+                     Brush{12, 0, false, TipShape::Ink}}) {
+        Session gray(60, 135, 70), color(61, 135, 70);
+        set_paint(color, {red});
+        Canvas mask(135, 70);
+        const WidthDynamics width{true, true, 85};
+        Stroke stroke(mask, tip, width);
+        for (auto* s : {&gray, &color}) {
+            const auto& d = s->document();
+            const auto prior = raw(d, 1);
+            for (bool cancel : {true, false}) {
+                const Sample start{0, 6, 65535, true}, end{130, 68, 34000, true};
+                if (s == &gray && cancel) {
+                    stroke.append(start);
+                    stroke.append(end);
+                }
+                CHECK(s->mapped_ink({Event::Begin, 5, start}, tip, width).verdict == Verdict::Ready);
+                CHECK(s->mapped_ink({Event::Move, 5, end}, {}).verdict == Verdict::Ready);
+                for (int y = 0; y < 70; ++y) {
+                    for (int x = 0; x < 135; ++x) {
+                        const auto a = mask.alpha(x, y);
+                        CHECK(layer_pixel(d, 1, x, y) == Rgba16{s == &gray ? std::uint16_t{0} : a, 0, 0, a});
+                    }
+                }
+                const auto r = s->mapped_ink({cancel ? Event::Cancel : Event::End, 5, {}}, {});
+                CHECK(r.verdict == Verdict::Ready && r.committed != cancel);
+                if (cancel) CHECK(raw(d, 1) == prior && d.undo_depth() == 0);
+            }
+            const auto final = raw(d, 1);
+            CHECK(has_color(d) == (s == &color) && d.undo_depth() == 1);
+            CHECK(s->undo().committed && raw(d, 1) == prior);
+            CHECK(s->redo().committed && raw(d, 1) == final);
+            dot(*s, 0, 6, 65535, {12, 0, true, TipShape::Flat, 100});
+            CHECK(layer_pixel(d, 1, 0, 14) == Rgba16{});
+            CHECK(s->undo().committed && raw(d, 1) == final);
+        }
+    }
+}
+
+void buildup_on_document() {
+    constexpr Brush tip{5, 1, false, TipShape::Round, 0, Deposition::Buildup};
+    constexpr auto flow = 36001;
+    Session gray(67, 132, 134), color(68, 132, 134), uniform(69, 132, 134);
+    set_paint(gray, {black, 0, flow});
+    set_paint(color, {red, 0, flow});
+    set_paint(uniform, {red, 0, flow});
+    const auto paint = [&](Session& s, Brush brush, bool cancel) {
+        const auto& d = s.document();
+        const auto before = d.target();
+        const auto prior = raw(d, before.layer);
+        const auto post = [&](Event kind, Sample sample = {}) {
+            const auto result = s.mapped_ink({kind, 9, sample}, brush);
+            CHECK(result.verdict == Verdict::Ready);
+            return result;
+        };
+        CHECK(!post(Event::Begin, {12, 65, 65535, true}).damage.empty());
+        post(Event::Move, {114, 65, 65535, true});
+        const auto once = layer_pixel(d, before.layer, 64, 65).a;
+        post(Event::Move, {114, 20, 65535, true});
+        post(Event::Move, {64, 20, 65535, true});
+        post(Event::Move, {64, 114, 65535, true});
+        const auto crossing = layer_pixel(d, before.layer, 64, 65).a;
+        CHECK(brush.builds_up() ? crossing > once && crossing < 65535 : crossing == once);
+        CHECK(layer_pixel(d, before.layer, 5, 4) == Rgba16{});
+        const auto preview = raw(d, before.layer);
+        const auto end = post(cancel ? Event::Cancel : Event::End);
+        CHECK(end.committed != cancel);
+        if (cancel) CHECK(d.target() == before && raw(d, before.layer) == prior && !d.undo_depth());
+        return preview;
+    };
+    const auto g = paint(gray, tip, true);
+    CHECK(paint(gray, tip, false) == g);
+    CHECK(!has_color(gray.document())); // lower flow does not promote black ink
+    const auto c = paint(color, tip, true);
+    CHECK(paint(color, tip, false) == c);
+    CHECK(has_color(color.document()) && g.size() == c.size());
+    for (std::size_t i = 0; i < c.size(); ++i)
+        CHECK(c[i] == Rgba16{g[i].a, 0, 0, g[i].a});
+    paint(uniform, {5, 1}, false);
+    for (auto* s : {&gray, &color}) {
+        CHECK(s->undo().committed && layer_pixel(s->document(), 1, 64, 65) == Rgba16{});
+        // A subsequent pen selection does not affect deterministic redo.
+        set_paint(*s, {blue, 0, 1});
+        CHECK(s->redo().committed && raw(s->document(), 1) == (s == &gray ? g : c));
+        const auto& d = s->document();
+        const auto at = d.target();
+        const auto depth = d.undo_depth();
+        const auto saved = raw(d, 1);
+        set_paint(*s, {black, 0, 0});
+        CHECK(s->mapped_ink({Event::Begin, 9, {42, 31, 65535, true}}, tip).damage.empty());
+        CHECK(!s->mapped_ink({Event::End, 9, {}}, {}).committed);
+        CHECK(d.target() == at && raw(d, 1) == saved && d.undo_depth() == depth);
+        set_paint(*s, {black, 0, flow, true});
+        refused(s->mapped_ink({Event::Begin, 9, {42, 31, 65535, true}}, tip));
+        CHECK(d.target() == at && !d.drawing() && raw(d, 1) == saved);
+        // Invalid wet combination didn't reserve or lock the pointer.
+        set_paint(*s, {black});
+        dot(*s, 42, 31, 65535, tip);
+    }
+
+    for (const auto ink : {black, red}) {
+        Session huge(70, 32768, 32768);
+        const auto& d = huge.document();
+        const auto at = d.target();
+        set_paint(huge, {ink});
+        const Brush wide{40, 1, false, TipShape::Soft, 0, Deposition::Buildup};
+        CHECK(!huge.mapped_ink({Event::Begin, 1, {0, 0, 65535, true}}, wide).damage.empty());
+        const auto abort = huge.mapped_ink({Event::Move, 1, {32767, 32767, 65535, true}}, {});
+        CHECK(abort.verdict == Verdict::Invalid && !abort.history_limit_exceeded);
+        CHECK(!abort.damage.empty() && d.target() == at && !has_color(d) &&
+              !d.pending_bytes() && !d.drawing() && !huge.workspace().drawing());
+        CHECK(layer_pixel(d, 1, 0, 0) == Rgba16{});
+    }
+}
+
 void capture_and_settings() {
     Session s(51, 7, 5), other(52, 7, 5);
     const auto& d = s.document();
@@ -106,7 +226,8 @@ void capture_and_settings() {
     CHECK(d.target() == start && !d.undo_depth() && !has_color(d));
     refused(s.mapped_ink({Event::Begin, 0, {2, 2, 65535, false}}, {}));
     refused(s.mapped_ink({Event::Move, 0, {2, 2, 65535, true}}, {}));
-    for (Brush b : {Brush{0}, {1, 2}, {1025}, {2, -1}})
+    for (Brush b : {Brush{0}, {1, 2}, {1025}, {2, -1}, {1, 0, false, TipShape::Soft, 101},
+                    {1, 0, false, static_cast<TipShape>(255)}})
         refused(s.mapped_ink({Event::Begin, 0, {2, 2, 65535, true}}, b));
     CHECK(!d.drawing() && !s.workspace().drawing() && !has_color(d));
     CHECK(s.mapped_ink({Event::Begin, 0, {2, 2, 0, true}}, {}).damage.empty());
@@ -274,6 +395,8 @@ void contact_budget() {
 void pen_checks() {
     coverage(false);
     coverage(true);
+    expressive_coverage();
+    buildup_on_document();
     capture_and_settings();
     pickup_and_erase();
     wet_pressure_peak();

@@ -125,7 +125,64 @@ void wet_transfer() {
 }
 } // namespace
 
+void studio_samples() {
+    Tools t;
+    const Preview live{Action::Vary,65535,true};
+    // The Studio sample is a separate miniature document, not the legacy
+    // stand-alone replay. Test actual alpha and variation, not just flags.
+    std::vector<std::vector<color::Rgba16>> seen;
+    for (const auto& pen : stock) {
+        t.apply(pen);
+        const auto s = sample(t,live).value();
+        CHECK(!clear(s) && s.ink.size() == w*h && s.rgb.size() == w*h);
+        CHECK(s.ink == sample(t,live)->ink);
+        CHECK(std::ranges::find(seen,s.ink) == seen.end());
+        seen.push_back(s.ink);
+        if (pen.shape == TipShape::Ink) {
+            CHECK(thickness(s,left) < thickness(s,middle));
+            CHECK(pixel(s,left).a < pixel(s,middle).a);
+            CHECK(pixel(s,middle).a == 65535);
+        }
+    }
+    t.apply(stock[3]);
+    t.grain = 0;
+    CHECK(sample(t,live)->ink != seen[3]);
+    t.apply(stock[1]);
+    CHECK(sample(t,{Action::Opacity,65535,true})->ink != seen[1]);
+    CHECK(sample(t,{Action::Constant,65535,true})->ink != seen[1]);
+    CHECK(sample(t,{Action::Vary,65535,true,55})->ink != seen[1]);
+    CHECK(clear(sample(t,{Action::Vary,0,true}).value()));
+    t.wet = true;
+    t.pickup = 65535;
+    CHECK(sample(t,live)->ink != seen[1]);
+    t.grain = 101;
+    CHECK(!sample(t,live));
+}
+
+void deposition_sample() {
+    Tools t;
+    t.apply(stock[0]);
+    const Preview cross{Action::Crossing,65535,true};
+    const auto uniform = sample(t,cross).value();
+    t.deposition = Deposition::Buildup;
+    const auto layered = sample(t,cross).value();
+    const auto peak = [&](const StrokeSample& s,int x) {
+        std::uint16_t a{};
+        for (int y=0; y<h; ++y) a=std::max(a,pixel(s,x,y).a);
+        return a;
+    };
+    CHECK(peak(uniform,60) == pixel(uniform,middle).a);
+    CHECK(pixel(layered,middle).a > peak(layered,60) && peak(layered,60) > 0);
+    CHECK(sample(t,cross)->rgb == layered.rgb);
+    CHECK(!sample(t,{Action::Crossing,65535}));
+    CHECK(clear(sample(t,{Action::Crossing,0,true}).value()));
+    t.wet = true;
+    CHECK(!sample(t,cross));
+}
+
 void sample_tests() {
+    studio_samples();
+    deposition_sample();
     pressure_shape();
     fixed_width_coverage();
     input_and_response();

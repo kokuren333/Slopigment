@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "assistant.hpp"
+#include "product/generation/api.hpp"
 #include <algorithm>
 #include <cstdlib>
 
@@ -148,7 +149,15 @@ Json Engine::batch(const Json& args, Route kind) {
     if (tool != ui::Control::Brush && tool != ui::Control::Eraser)
         fail("wrong_tool","描画できる道具を選んでください。","tool",
              "workspace.control で brush または eraser を選びます。");
-    const Brush live{brush.radius,brush.spacing,tool == ui::Control::Eraser};
+    auto live = brush;
+    live.eraser = tool == ui::Control::Eraser;
+    if (live.eraser) {
+        live.shape = slopigment::TipShape::Round;
+        live.grain = 0;
+    }
+    const slopigment::WidthDynamics width{
+        pressure_width, pressure_opacity, static_cast<std::uint8_t>(live.eraser ? 100 : density)};
+    const int step = width.spacing(live);
     const auto& items = args.at("samples").list();
     if (points + items.size() > max_contact)
         fail("work_limit","一筆の点数上限を超えます。","args.samples",
@@ -174,7 +183,6 @@ Json Engine::batch(const Json& args, Route kind) {
             prior.reset();
             return;
         }
-        const int step = live.spacing ? live.spacing : std::max(1,live.radius/4);
         const auto travel = prior ? std::abs(p.x-prior->x) + std::abs(p.y-prior->y) : 0;
         const std::uint64_t side = 2*live.radius + 1;
         cost += side*side*(travel/step+2);
@@ -206,8 +214,9 @@ Json Engine::batch(const Json& args, Route kind) {
         } else if (points + i + 1 == max_contact) {
             fail("work_limit","一筆の最終枠は離筆または取消に使ってください。",path);
         }
-        if (sample.pressure && !live.eraser)
-            sample.pressure = static_cast<std::uint16_t>(std::max(1, sample.pressure*density/100));
+        // As in Workbench, variable width needs the calibrated pressure.
+        // Fixed-width ink keeps its opacity conversion before interpolation.
+        if (!width.enabled) sample.pressure = width.opacity(sample.pressure, live.shape);
         // Raw contacts use the same document-space filter as Workbench.
         // Pre-mapped pen.ink already describes the desired path.
         if (kind == Route::Raw && stabilization) {
@@ -222,8 +231,14 @@ Json Engine::batch(const Json& args, Route kind) {
 
     Bounds damage;
     try {
+        if (route == Route::Idle) {
+            // Set only the detached session's paint. Core applies the same
+            // wet/pickup/flow rules as Studio and captures them on Begin.
+            slopigment::studio::generation::set_paint(*session, {
+                {0,0,0,65535}, brush_pickup, brush_deposit, brush_wet});
+        }
         const auto draw = [&](InkEvent event) {
-            const auto result = session->mapped_ink(event,live);
+            const auto result = session->mapped_ink(event,live,width);
             require_ready(result);
             damage.include(result.damage);
         };

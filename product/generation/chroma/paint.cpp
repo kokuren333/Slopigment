@@ -63,7 +63,9 @@ class ColorStroke {
 
         Working(int w, int h, Brush tip, BrushPaint value)
             : brush(tip), paint(value), load(value.foreground), mask(w, h),
-              path(mask, {tip.radius, tip.spacing}) {}
+              // Erasing needs a solid, positive mask; tint and shape are
+              // applied only to painting, never to the eraser.
+              path(mask, tip.eraser ? Brush{tip.radius, tip.spacing} : tip, value.width, value.deposit) {}
         bool wet() const { return !brush.eraser && paint.wet && paint.pickup; }
     };
     // Includes room for both maps and a possible coverage backup after a gap.
@@ -133,7 +135,9 @@ class ColorStroke {
                 const auto base = read(before, ink, x, y);
                 const auto current = live ? live->pixels[i] : base;
                 const auto next = w.brush.eraser ? color::mix_swatches(base, {}, coverage)
-                    : color::source_over(deposit(w.load, w.paint.deposit, coverage), base);
+                    // For buildup the mask already includes flow per dab.
+                    : color::source_over(deposit(w.load, w.brush.builds_up() ? 65535 : w.paint.deposit,
+                                                 coverage), base);
                 if (current == next) continue;
                 if (!change) {
                     if (changes_.size() >= capacity) return {Verdict::Invalid, {}, false, true};
@@ -191,7 +195,7 @@ public:
 
         // Check the cost of the swept corridor before the ink engine allocates.
         const int radius = w.brush.radius;
-        const int step = w.brush.spacing ? w.brush.spacing : std::max(1, radius / 4);
+        const int step = w.paint.width.spacing(w.brush);
         const auto length = std::abs(from.x - sample.x) + std::abs(from.y - sample.y);
         const auto stamps = std::uint64_t(1 + (length + step - 1) / step);
         const auto diameter = 2 * radius + 1;
@@ -211,11 +215,14 @@ public:
                 w.before_tap = w.load;
                 w.peak_pressure = 0;
             }
-            if (sample.pressure > w.peak_pressure) {
+            // Preserve pickup's existing density response when only the width varies.
+            const auto opacity = w.paint.width.enabled ?
+                w.paint.width.opacity(sample.pressure, w.brush.shape) : sample.pressure;
+            if (opacity > w.peak_pressure) {
                 const auto* tile = original({sample.x - sample.x % side, sample.y - sample.y % side});
                 w.load = pickup(w.before_tap, read(tile, ink, sample.x, sample.y),
-                                w.paint.pickup, sample.pressure);
-                w.peak_pressure = sample.pressure;
+                                w.paint.pickup, opacity);
+                w.peak_pressure = opacity;
             }
         }
         const auto dirty = w.path.append(sample);

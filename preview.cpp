@@ -85,7 +85,7 @@ Text paste_text(HWND h) {
     return out;
 }
 
-gui::Path pick_file(HWND h, gui::Format format) {
+gui::Path pick_file(HWND h, gui::Format format, bool presets) {
     const bool reference = format == gui::Format::Reference;
     const bool open = format == gui::Format::Open || reference;
     const bool png = format == gui::Format::Png;
@@ -96,6 +96,9 @@ gui::Path pick_file(HWND h, gui::Format format) {
     f.lStructSize = sizeof f;
     f.hwndOwner = h;
     f.lpstrFilter = reference ? L"参考画像 (PNG / JPEG)\0*.png;*.jpg;*.jpeg\0\0" :
+                    open && presets ? L"原稿 / 画像 / プリセット\0*.slpj;*.png;*.psd;*.slpreset\0"
+                           L"SLPJ (*.slpj)\0*.slpj\0PNG / PSD\0*.png;*.psd\0"
+                           L"Slopigment プリセット (*.slpreset)\0*.slpreset\0\0" :
                     open ? L"SLPJ (*.slpj)\0*.slpj\0SLPJ / PNG / PSD\0*.slpj;*.png;*.psd\0PNG / PSD\0*.png;*.psd\0\0" :
                     slpj ? L"SLPJ (*.slpj)\0*.slpj\0\0" : png ? L"PNG (*.png)\0*.png\0\0" : L"PSD (*.psd)\0*.psd\0\0";
     f.lpstrFile = path;
@@ -337,7 +340,7 @@ void refresh(HWND h) {
     handling = true;
     if (app->mouse_captured()) { if (GetCapture() != h) SetCapture(h); }
     else if (GetCapture() == h) ReleaseCapture();
-    if (auto picker = app->picker()) app->picked(pick_file(h,*picker));
+    if (auto picker = app->picker()) app->picked(pick_file(h,*picker,app->dock()!=nullptr));
     const bool polling = app->poll(IsWindowVisible(h) && !IsIconic(h));
     position_ime(h);
     if (polling && !timer) {

@@ -56,6 +56,8 @@ public:
          const Host* previous = nullptr);
     void resize(desktop::Viewport);
     void refresh();
+    // Local file import only; no document edit or external operation.
+    [[nodiscard]] Result import_preset(Target expected, const presets::Preset&);
     void paint(gui::Frame&, bool force);
     [[nodiscard]] Rect damage() const;
     [[nodiscard]] bool full() const { return full_; }

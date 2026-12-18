@@ -9,26 +9,30 @@ M1 で、共通 GUI の Studio・単体画面と SLPJ 対応のオフライン�
 
 [接続中の F8 作画](../../CREATIVE.ja.md) で 10 件を画面専用として追加しました。4 つの作画方法、原稿全体の指定、可視層の合成を添付する選択、参考画像の追加と 3 枠それぞれの削除です。既存の 244 件の内訳と新規分を独立に検査します。作画の許可・送信・採用を助手に委任する経路はありません。
 
+実原稿の **編集 → 筆圧で線幅を変える**（BR-01a）は初期値オフ。濃度の筆圧反映とは独立して、ブラシと消しゴムに適用します。単体助手の可変幅は `brush.profile` から選べますが、Studio の編集メニューを遠隔操作するものではありません。既存の GUI 254 件と、この 1 件の未接続を分けて検査します。
+
+筆先（`Brush.shape`）、紙目（`Brush.grain`）、付着方式（`Brush.deposition`）は単体 CLI・MCP の `brush.profile` に接続しています。標準ペンと登録情報の形式は Studio と共通です。単体の `brush.register` は本文だけを受け取り、一覧・設定変更はこのプロセスに限ります。[制作パネル](../../product/panels/brush/operations.json) の遠隔操作や原稿の共有接続は追加しません。
+
 ## 分母と照合
 
 1. [action_contract.hpp](../../product/gui/action_contract.hpp) と [studio_actions.hpp](../../product/gui/studio_actions.hpp) が GUI の入口、操作 ID、入力パス、値、公開範囲を定義します。App::actions() は表示中の部品と有効状態を返します。層の行は表示番号が変わっても層 ID で追跡します。
 2. [catalog.cpp](catalog.cpp) は同じ定義から CLI と MCP の入力候補、接続元、内蔵説明を作ります。[inventory.json](inventory.json) は別に日本語の名称と制限を持ちます。[source_audit.py](tests/source_audit.py) は公開型の宣言、実行結果、例、ヘルプを照合します。
 3. 当初の GUI 87 件（接続 51、部分 16、未接続 20）と、ファイル・モデル関連の 6 件を含む前段階の 93 件（51、17、25。開く操作が部分対応に移行）も個別に検査します。従来の GUI 220 件（70、37、113）と AI パネルの既存 23 操作も照合します。以前の分母から外れた項目や接続数の減少を検出します。全項目の ID をそのまま操作名に使うと CLI と MCP の両方で拒否されます。
 
-**実行可能な操作 ID は 45 件**。全 ID の個別ヘルプ、機械可読の説明、実行例、CLI 実行、MCP 一覧、MCP 呼出しを照合しました。下表の単位はソースや要求の項目です。一つの操作に複数の入口があるため、操作数と単純に比較できません。
+**実行可能な操作 ID は 48 件**。全 ID の個別ヘルプ、機械可読の説明、実行例、CLI 実行、MCP 一覧、MCP 呼出しを照合しました。下表の単位はソースや要求の項目です。一つの操作に複数の入口があるため、操作数と単純に比較できません。
 
 | 分類 | 総数 | 接続 | 部分 | 未接続 | 分母 |
 | --- | ---: | ---: | ---: | ---: | --- |
-| `gui` | 254 | 71 | 39 | 144 | 下表のボタン・キー・イベント・入力欄 |
+| `gui` | 255 | 71 | 39 | 145 | 下表のボタン・キー・イベント・入力欄 |
 | `packet` | 20 | 19 | 1 | 0 | PointerInput 10、PacketStamp 3、InkEvent 3、Sample 4 |
 | `value` | 13 | 10 | 1 | 2 | Source、Action、Event の列挙値 |
 | `native` | 7 | 0 | 5 | 2 | Win32 のペン情報で読み出すメンバー |
-| `settings` | 14 | 9 | 5 | 0 | Brush、TrialDevice、PressureCurve、Target、SessionOptions |
+| `settings` | 17 | 12 | 5 | 0 | Brush、TrialDevice、PressureCurve、Target、SessionOptions |
 | `host` | 15 | 5 | 0 | 10 | desktop の Action。結果コードも残す |
 | `session` | 31 | 22 | 5 | 4 | Session のコンストラクタと公開メソッド |
 | `requested_input` | 10 | 0 | 1 | 9 | 要求文書から別途抽出した入力 |
 | `requested_operation` | 11 | 0 | 2 | 9 | 保存・再読込のメモリ操作を含む制作機能 |
-| `all` | 375 | 136 | 59 | 180 | 由来の異なる項目の合計 |
+| `all` | 379 | 139 | 59 | 181 | 由来の異なる項目の合計 |
 
 ### GUI の内訳
 
@@ -38,13 +42,13 @@ M1 で、共通 GUI の Studio・単体画面と SLPJ 対応のオフライン�
 | `desktop.Key` | 11 | 1 | 3 | Compare、Reject、Recover |
 | `preview` | 28 | 13 | 51 | 各メニュー、ファイル選択、IME、接続許可、依頼確認、旧設定の予約 |
 | `aiworkspace.Command` | 0 | 4 | 38 | 作画方法、参考画像、自由文、利用枠確認、モデル、範囲指定、画像生成、送信、ページ送り |
-| `workbench.Local` | 4 | 4 | 8 | 各欄の折り畳み、筆圧切替、濃度交換など |
+| `workbench.Local` | 4 | 4 | 9 | 各欄の折り畳み、筆圧切替、濃度交換など |
 | `studio` | 3 | 1 | 0 | 太さ・濃度・手ぶれ補正の確定値。ナビゲーターは移動のみ |
 | `ux.Part` | 5 | 2 | 5 | 一覧のページ移動、設定表示など |
 | `surface.Event / Input` | 0 | 0 | 12 | 画面座標の捕捉、移動、確定など |
 | `gui.Key / Keys` | 8 | 8 | 21 | メニュー、編集欄、修飾・反復判定など |
 
-GUI の未接続 144 件は画面専用（`gui_only`）89、助手では未対応（`unsupported`）51、予約（`reserved`）4 です。`catalog.coverage` の `access` で区別できます。単体助手の中止・比較・却下・採用は合成提案のみです。F8 の模擬画像生成、配置、採否、共有の許可と採用は Studio 側で操作します。単体助手から外部への送信はありません。Codex MCP の相談は Studio で毎回送信に同意する必要があります。墨のみの PNG は単体助手が 8 bit、GUI が 16 bit です。カラー原稿はどちらも透過 PNG を使います。ローカル共有の表示範囲は RGBA8 PNG で取得できます。
+GUI の未接続 145 件は画面専用（`gui_only`）89、助手では未対応（`unsupported`）52、予約（`reserved`）4 です。`catalog.coverage` の `access` で区別できます。単体助手の中止・比較・却下・採用は合成提案のみです。F8 の模擬画像生成、配置、採否、共有の許可と採用は Studio 側で操作します。単体助手から外部への送信はありません。Codex MCP の相談は Studio で毎回送信に同意する必要があります。墨のみの PNG は単体助手が 8 bit、GUI が 16 bit です。カラー原稿はどちらも透過 PNG を使います。ローカル共有の表示範囲は RGBA8 PNG で取得できます。
 
 ### 入力の内訳
 

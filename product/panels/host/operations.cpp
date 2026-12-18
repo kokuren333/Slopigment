@@ -92,8 +92,24 @@ std::string Host::request(std::string_view line,Origin origin,bool blocked) {
         const auto c=tools_.foreground;
         out["pressure_enabled"]=workspace_.pressure_enabled();
         out["density_percent"]=workspace_.density();
+        const auto pen_id = tools_.pens.active_id();
+        Array catalog;
+        std::size_t i{};
+        for (const auto& pen : tools_.pens.registry.list()) {
+            catalog.emplace_back(Object{{"id",pen.id},{"label",pen.label},
+                                        {"stock",i<presets::stock.size()},{"selected",pen.id==pen_id}});
+            ++i;
+        }
+        out["brush_catalog"]=std::move(catalog);
+        out["brush_capacity"]=presets::custom_limit;
+        const auto* candidate = tools_.pens.candidate();
+        out["brush_candidate"]=candidate ? Json(candidate->id) : Json(nullptr);
         out["tools"]=Object{{"radius_px",tools_.radius_px},{"foreground",Array{c.r,c.g,c.b,c.a}},
                            {"stabilization",tools_.stabilization},
+                           {"pressure_width",tools_.pressure_width},{"pressure_opacity",tools_.pressure_opacity},
+                           {"grain",tools_.grain},{"pen_slot",tools_.pens.active},{"pen_id",pen_id},
+                           {"deposition",presets::deposition_id(tools_.deposition)},
+                           {"shape",presets::shape_id(tools_.shape)},{"spacing_px",tools_.spacing_px},
                            {"wet",tools_.wet},{"lasso",tools_.lasso},
                            {"pickup",tools_.pickup},{"deposit",tools_.deposit}};
         return assistant::dump(out);

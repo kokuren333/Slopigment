@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 add_library(panel_host STATIC host.cpp layout.cpp operations.cpp)
 target_compile_features(panel_host PUBLIC cxx_std_20)
-target_link_libraries(panel_host PUBLIC product_workbench studio_color PRIVATE studio_docking assistant_json)
+target_link_libraries(panel_host PUBLIC product_workbench studio_color PRIVATE studio_docking assistant_json product_presets)
 configure_file(operations.json operations.json COPYONLY)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/operations.json" dock_guide)
 configure_file(guide.hpp.in dock_guide.hpp @ONLY)

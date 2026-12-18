@@ -17,6 +17,7 @@ struct Operation {
     unsigned version;
 };
 [[nodiscard]] std::span<const Operation> operations() noexcept;
+[[nodiscard]] std::span<const Operation> studio_operations() noexcept;
 [[nodiscard]] std::string_view catalogue() noexcept;
 
 struct Command {
@@ -30,6 +31,8 @@ struct Command {
 struct Preview {
     Action profile{Action::Vary};
     int pressure{65535}; // Simulated calibrated peak. Independent of device calibration.
+    bool live{}; // Apply the Studio pen to a separate miniature document.
+    int density{100};
     bool operator==(const Preview&) const = default;
 };
 
@@ -40,7 +43,7 @@ struct StrokeSample {
         brush::Dab tip; // Before paint transfer and overlap.
     };
     std::array<Response, 3> readings{}; // Entry, centre, exit.
-    std::vector<color::Rgba16> ink; // Detached, transparent, row major.
+    std::vector<color::Rgba16> ink; // Detached, row major. Live wet includes the test stripe.
     std::vector<std::uint32_t> rgb; // Composited over the sample ground for display.
 };
 [[nodiscard]] std::optional<StrokeSample> sample(const Tools&, Preview = {});

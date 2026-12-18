@@ -415,7 +415,7 @@ std::optional<core::Result> Session::capture_lost() {
     return document_.ink(workspace_.target(), *cancel);
 }
 
-core::Result Session::mapped_ink(InkEvent event, Brush brush) {
+core::Result Session::mapped_ink(InkEvent event, Brush brush, WidthDynamics width) {
     if (input_.busy()) return {Verdict::Busy};
     const bool comparing = workspace_.comparing();
     if (!workspace_.route(event)) return {Verdict::Invalid};
@@ -424,7 +424,9 @@ core::Result Session::mapped_ink(InkEvent event, Brush brush) {
         track_preview(comparing);
     }
     try {
-        auto result = document_.ink(workspace_.target(), event, brush, paint_);
+        auto paint = paint_;
+        paint.width = width;
+        auto result = document_.ink(workspace_.target(), event, brush, paint);
         if (result.verdict != Verdict::Ready) (void)capture_lost();
         if (result.committed) sync_target();
         result.damage.include(take_preview_damage());

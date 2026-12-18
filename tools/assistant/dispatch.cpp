@@ -73,7 +73,9 @@ Json Engine::call(string_view id, const Json& args) {
                   "catalog.search または catalog.coverage で対応範囲を確認してください。");
     auto a = schema::checked(args,op->input);
     if (op->group() != "catalog" && op->run != &Engine::create) {
-        if (!session && op->run!=&Engine::project_open) fail("no_document","文書がありません。",{},
+        const auto without_document = op->run == &Engine::project_open
+            || op->run == &Engine::brush_presets || op->run == &Engine::brush_register;
+        if (!session && !without_document) fail("no_document","文書がありません。",{},
                            "最初に document.create または project.open を呼んでください。");
         if (auto t = a.find("ifTarget"); t && (!session || read_target(*t) != doc().target()))
             require_ready(Verdict::Stale);
@@ -195,7 +197,8 @@ Json Engine::redo(const Json&) {
 Json Engine::brush_set(const Json& a) {
     const int r = a.at("radius").as_int(), s = a.at("spacing").as_int();
     if (s > r) fail("out_of_range","間隔は半径以下にしてください。","args.spacing");
-    brush = {r,s,false};
+    brush.radius = r;
+    brush.spacing = s;
     return settings();
 }
 Json Engine::brush_stabilization(const Json& a) {

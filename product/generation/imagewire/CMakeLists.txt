@@ -16,5 +16,5 @@ if(BUILD_TESTING)
     set(wire_tmp "${CMAKE_CURRENT_BINARY_DIR}/imagewire-test-temp")
     file(MAKE_DIRECTORY "${wire_tmp}")
     set_tests_properties(image_imagewire PROPERTIES TIMEOUT 180
-        ENVIRONMENT "TMPDIR=${wire_tmp};TEMP=${wire_tmp};TMP=${wire_tmp}")
+        ENVIRONMENT "TMPDIR=${wire_tmp};TEMP=${wire_tmp};TMP=${wire_tmp};CODEX_HOME=${wire_tmp}")
 endif()

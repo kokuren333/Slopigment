@@ -36,19 +36,23 @@ Studio の「ファイル」→「ローカル共有　MCP / CLI」で原稿ご�
 
 ## M1 のオフライン助手
 
-`slopigment_assistant guide` と MCP の `slopigment://assistant/getting-started` から同じ手順を取得できる。`catalog.search` で実行可能な操作を絞り、`catalog.describe` で型、前提、履歴、例、GUI との対応を確認する。単体モードの操作は 45 件。CLI の `--jsonl` と MCP の `tools/call` が同じ操作定義を使用する。MCP では各行の `op` を `name`、`args` を `arguments` に指定する。
+`slopigment_assistant guide` と MCP の `slopigment://assistant/getting-started` から同じ手順を取得できる。`catalog.search` で実行可能な操作を絞り、`catalog.describe` で型、前提、履歴、例、GUI との対応を確認する。単体モードで使える現在の操作は、取得した一覧で確認する。CLI の `--jsonl` と MCP の `tools/call` が同じ操作定義を使用する。MCP では各行の `op` を `name`、`args` を `arguments` に指定する。
 
-`catalog.coverage` には未接続の入口も含む。`id` は入口を識別する。実行時は `bindings[].operation` を呼び、`path` と `value` を参照して引数を組み立てる。値が `null` なら個別の説明と現在の状態を確認する。GUI の 254 件には同じ処理に届く複数のボタンやキーが含まれる。
+`brush.presets` で単体モードのブラシ一覧、`brush.register` で確認済みのプリセット本文を登録、`brush.profile` の `id` で選択できる。Studio と同じ設定には同じIDが付くが、登録一覧は自動で同期せず、共有中の原稿・設定にも適用しない。
+
+`catalog.coverage` には未接続の入口も含む。`id` は入口を識別する。実行時は `bindings[].operation` を呼び、`path` と `value` を参照して引数を組み立てる。値が `null` なら個別の説明と現在の状態を確認する。GUI の 255 件には同じ処理に届く複数のボタンやキーが含まれる。
 
 | `access` | GUI 件数 | 助手からできること |
 | --- | ---: | --- |
 | `bound` | 71 | 指定条件で対応操作を実行 |
 | `partial` | 39 | 説明の範囲のみ。例として合成提案の比較、採用、却下、中止 |
 | `gui_only` | 89 | 画面内の移動、確認カード、Codex MCP の接続と許可、文字編集中の操作、生成画像の表示切替、F8 の作画方法と添付の選択など。助手の操作 ID なし |
-| `unsupported` | 51 | 外部への送信、モデル選択、生成画像の採否、ファイル選択などは未対応 |
+| `unsupported` | 52 | Studio の編集メニューを経由する筆圧線幅切替、外部への送信、モデル選択、生成画像の採否、ファイル選択などは未対応 |
 | `reserved` | 4 | 旧設定と旧題材の予約。現在のボタンとして公開しない |
 
 ### 手ぶれ補正を指定する
+
+単体版でペン種と筆先・紙目・筆圧の割り当てを調整するには [`brush.profile` と作例](tools/assistant/README.ja.md#ペンを選び設定を調整して描く) を参照。Studio 共有の操作集合は変わらない。
 
 単体モードでは原稿を作成後に `{"op":"brush.stabilization","version":1,"args":{"value":50}}` を送る。値は 0～100 の整数で、初期値 0 が無補正。GUI の入口 `studio.stabilization` と同じ範囲で、設定だけでは版と履歴は変わらない。変更は離筆後に行う。生の `pen.samples` は分割しても一筆の補正を引き継ぐ。補正済みの `pen.ink` はそのまま描く。`--session` から本人のブラシ設定は変更できない。
 

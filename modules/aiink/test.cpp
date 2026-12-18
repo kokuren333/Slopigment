@@ -711,7 +711,8 @@ void exchange_validation() {
     const Comment expected{1, 1, "文字\"\\/線🌈"};
     CHECK(std::get<Comment>(output.commands.front()) == expected);
     const auto canonical = roundtrip(doc, scope, output);
-    CHECK(canonical == packet(R"(["aiink.comment",1,1,"文字\"\\/線🌈"])"));
+    const auto expected_wire = packet(R"(["aiink.comment",1,1,"文字\"\\/線🌈"])");
+    CHECK(canonical == expected_wire);
     const auto padded = canonical + std::string(Limits::wire_bytes - canonical.size(), ' ');
     CHECK(deserialize(doc, scope, padded, output) == Status::Ready);
     Exchange empty(doc, scope);

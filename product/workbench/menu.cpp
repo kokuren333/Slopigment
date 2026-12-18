@@ -47,7 +47,8 @@ void Workspace::Impl::overlay() {
         if (ws.item(C::Picker)) entry(control(C::Picker),u8"スポイト",{},true,model.tool==C::Picker);
         if (ws.item(C::Hand)) entry(control(C::Hand),u8"手のひら",{},true,model.tool==C::Hand);
         entry(SwapTone,u8"濃度の交換",u8"X");
-        entry(Pressure,u8"筆圧を反映",{},true,pressure);
+        entry(Pressure,u8"筆圧で濃度を変える",{},true,pressure);
+        entry(PressureWidth,u8"筆圧で線幅を変える",{},true,pressure_width);
         if (handled(gui::Practice)) entry(gui::Practice,u8"筆圧を調整",u8"P");
         break;
     case gui::LayerMenu:

@@ -9,7 +9,9 @@
 #include "product/panels/host/host.hpp"
 #include "test_support.hpp"
 #include "tools/assistant/json.hpp"
+#include <chrono>
 #include <iostream>
+#include <thread>
 #include <vector>
 
 namespace slopigment::studio::livepaint_test {
@@ -79,6 +81,235 @@ unsigned screen_pixel(const gui::Frame& frame, int x, int y) {
     throw std::runtime_error("no paint damage at contact");
 }
 
+void preset_import() {
+    const auto good = gui::Path(u8"冬の 色.slpreset");
+    const auto bad = gui::Path(u8"旧版.slpreset");
+    const auto oversized = gui::Path(u8"大き過ぎる.slpreset");
+    const std::string valid = R"({"version":1,"name":"Winter","brush":{"radius_px":17,"stabilization":37,"pickup":18000,"deposit":32000,"wet":true},"colors":["#AA1133","#0044CC"]})";
+    const std::string invalid = R"({"version":4,"name":"Future","colors":["#FFFFFF"]})";
+    const auto tip = gui::Path(u8"紙目 平筆.SLPRESET");
+    const auto colors = gui::Path(u8"色のみ.slpreset");
+    const auto malformed = gui::Path(u8"未対応の筆先.slpreset");
+    const std::string expressive = R"({"version":2,"name":"Flat","brush":{
+        "radius_px":8,"stabilization":0,"pickup":0,"deposit":65535,"wet":false,
+        "shape":"flat","grain":35,"pressure_width":true,"pressure_opacity":false}})";
+    const std::string palette_only = R"({"version":2,"name":"Palette","colors":["#FE5678"]})";
+    const std::string invalid_tip = R"({"version":2,"name":"Bad","colors":["#ABCDEF"],"brush":{
+        "radius_px":20,"stabilization":10,"pickup":0,"deposit":65535,"wet":false,
+        "shape":"image","grain":20,"pressure_width":false,"pressure_opacity":true}})";
+    const auto layer = gui::Path(u8"重なり テスト.slpreset");
+    const auto conflict = gui::Path(u8"混色と蓄積.slpreset");
+    const std::string buildup = R"({"version":3,"name":"Layering","brush":{
+        "radius_px":6,"stabilization":0,"pickup":0,"deposit":65535,"wet":false,
+        "shape":"round","grain":0,"pressure_width":false,"pressure_opacity":true,"deposition":"buildup"}})";
+    const std::string bad_layering = R"({"version":3,"name":"Conflict","colors":["#000000"],"brush":{
+        "radius_px":3,"stabilization":0,"pickup":0,"deposit":65535,"wet":true,
+        "shape":"round","grain":0,"pressure_width":false,"pressure_opacity":true,"deposition":"buildup"}})";
+    gui::Services services;
+    int reads = 0;
+    services.files.read = [&](const gui::Path& path, std::size_t limit) {
+        ++reads;
+        CHECK(limit == 16384 && (path == good || path == bad || path == oversized ||
+                                  path == tip || path == colors || path == malformed || path == layer || path == conflict));
+        if (path == oversized) return projectui::Buffer(limit+1, ' ');
+        const auto& raw = path == good ? valid : path == tip ? expressive :
+                          path == colors ? palette_only : path == malformed ? invalid_tip :
+                          path == layer ? buildup : path == conflict ? bad_layering : invalid;
+        return projectui::Buffer(raw.begin(),raw.end());
+    };
+    App app(services);
+    CHECK(app.dock() && app.workbench());
+    const auto& doc = app.session().document();
+    const auto original = doc.target();
+    const auto open = [&] {
+        click(app,gui::FileMenu);
+        click(app,gui::OpenFile);
+        CHECK(app.picker() == gui::Format::Open);
+    };
+    open(); app.picked({});
+    CHECK(reads == 0 && !app.dock()->tools().palette);
+    const auto settle = [&] {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (app.reading() && std::chrono::steady_clock::now() < end) {
+            app.poll();
+            std::this_thread::yield();
+        }
+        CHECK(!app.reading());
+    };
+    open(); app.picked(good);
+    CHECK(app.reading());
+    app.key({Key::Escape}); // Cancel before polling, even if the worker already finished.
+    settle();
+    CHECK(!app.dock()->tools().palette && doc.target() == original);
+    const int initial_reads = reads;
+    open(); app.picked(good);
+    CHECK(app.reading());
+    settle();
+    CHECK(reads == initial_reads+1 && !app.picker() && app.dock()->state().active == dock::Kind::Color);
+    const auto& settings = app.dock()->tools();
+    CHECK(app.diameter() == 34 && app.workbench()->stabilization() == 37);
+    CHECK(settings.radius_px == 17 && settings.wet && settings.pickup == 18000 && settings.deposit == 32000);
+    CHECK(settings.foreground == black);
+    CHECK(settings.palette && *settings.palette == std::vector<std::uint32_t>{0xAA1133,0x0044CC});
+    const auto palette = settings.palette;
+    const auto color_box = control(app,"dock.color.palette.select");
+    mouse(app,A::Down,x(color_box),y(color_box));
+    mouse(app,A::Up,x(color_box),y(color_box),false);
+    CHECK(app.dock()->tools().foreground == color::from_srgb8({0xAA,0x11,0x33,255}));
+    open(); app.picked(bad);
+    settle();
+    CHECK(reads == initial_reads+2 && app.diameter() == 34 && app.dock()->tools().palette == palette);
+    open(); app.picked(oversized);
+    settle();
+    CHECK(reads == initial_reads+3 && app.diameter() == 34 && app.dock()->tools().palette == palette);
+    CHECK(doc.target() == original && !doc.undo_depth() && !app.unsaved());
+
+    const auto load = [&](const gui::Path& path) {
+        open(); app.picked(path); settle();
+        CHECK(doc.target() == original && !doc.undo_depth() && !app.unsaved());
+    };
+    const auto current = settings.foreground;
+    // Settings changed in the workbench may not have been painted into
+    // the dock yet. A fast Open must not lose edits to the previous slot.
+    click(app,dock::tab(dock::Kind::Brush));
+    click(app,control(app,"brush.pen.flat"));
+    click(app,control(app,"brush.shape.soft"));
+    click(app,gui::Size4);
+    click(app,gui::EditMenu);
+    click(app,wb::PressureWidth);
+    click(app,wb::Pressure);
+    CHECK(app.diameter() == 4 && app.workbench()->pressure_width_enabled());
+    CHECK(!app.workbench()->pressure_enabled());
+    load(tip);
+    CHECK(app.dock()->state().active == dock::Kind::Brush && settings.palette == palette);
+    click(app,control(app,"brush.pen.flat"));
+    CHECK(settings.shape == TipShape::Soft && settings.radius_px == 2 && app.diameter() == 4);
+    CHECK(settings.pressure_width && !settings.pressure_opacity);
+    click(app,control(app,"brush.pen.imported"));
+    CHECK(settings.pens.active >= dock::brush_panel::file_slot && settings.pens.original() == settings.pen());
+    const auto first_tip = settings.pen();
+    CHECK(app.diameter() == 16 && !settings.wet && settings.shape == TipShape::Flat && settings.grain == 35);
+    CHECK(app.workbench()->pressure_width_enabled() && !app.workbench()->pressure_enabled());
+    load(malformed);
+    CHECK(settings.pens.original() == first_tip && settings.pen() == first_tip);
+    CHECK(settings.palette == palette && settings.shape == TipShape::Flat && settings.grain == 35);
+    CHECK(app.diameter() == 16 && settings.pressure_width && !settings.pressure_opacity);
+    // Legacy bytes have canonical pressure settings on every entry point.
+    load(good);
+    CHECK(settings.shape == TipShape::Round && settings.grain == 0);
+    CHECK(!app.workbench()->pressure_width_enabled() && app.workbench()->pressure_enabled());
+    load(tip);
+    load(colors);
+    CHECK(settings.pens.active >= dock::brush_panel::file_slot && settings.pens.original() == first_tip);
+    CHECK(settings.pen() == first_tip);
+    CHECK(settings.palette && *settings.palette == std::vector<std::uint32_t>{0xFE5678});
+    CHECK(settings.foreground == current && settings.shape == TipShape::Flat && settings.grain == 35);
+    CHECK(settings.pressure_width && !settings.pressure_opacity && app.diameter() == 16);
+
+    load(layer);
+    CHECK(settings.deposition == Deposition::Buildup && !settings.wet && settings.radius_px == 6);
+    CHECK(settings.pens.original() == settings.pen());
+    const auto colors_before = settings.palette;
+    load(conflict);
+    CHECK(settings.deposition == Deposition::Buildup && !settings.wet && settings.radius_px == 6);
+    CHECK(settings.palette == colors_before && settings.pens.original() == settings.pen());
+    load(colors);
+    CHECK(settings.deposition == Deposition::Buildup && settings.foreground == current);
+    load(tip);
+    CHECK(settings.deposition == Deposition::Uniform && settings.pen() == first_tip);
+
+    // Use the loaded flat tip through the actual canvas, not just the preview.
+    click(app,wb::Actual);
+    const auto paper = app.workbench()->layout().visible;
+    const int u = x(paper), v = y(paper);
+    const auto at = app.workbench()->layout().pixel_at(u,v).value();
+    pen(app,A::Down,u,v);
+    pen(app,A::Up,u,v,0,11,false);
+    CHECK(doc.undo_depth() == 1 && layer_pixel(doc,original.layer,at.x+5,at.y).a > 0);
+    CHECK(layer_pixel(doc,original.layer,at.x,at.y+5) == Rgba16{});
+    app.key({Key::Z,true});
+    CHECK(!doc.undo_depth() && layer_pixel(doc,original.layer,at.x+5,at.y) == Rgba16{});
+}
+
+void preset_catalog() {
+    using presets::custom_limit;
+    gui::Services services;
+    const auto path = [&](std::size_t i) { return gui::Path{gui::utf8("pen" + std::to_string(i) + ".slpreset")}; };
+    services.files.read = [&](const gui::Path& file, std::size_t limit) {
+        CHECK(limit == presets::max_bytes);
+        for (std::size_t i=0; i<=custom_limit+1; ++i) {
+            if (file != path(i)) continue;
+            const auto radius = i == custom_limit+1 ? 2 : i+2; // Last file duplicates pen0.
+            auto raw = std::string(R"({"version":3,"name":"Synthetic pen )") + std::to_string(i) +
+                       R"(","brush":{"radius_px":)" + std::to_string(radius) + R"(,"stabilization":0,
+                         "pickup":0,"deposit":65535,"wet":false,"shape":"round","grain":0,
+                         "pressure_width":false,"pressure_opacity":true,"deposition":"uniform"})";
+            if (i >= custom_limit) raw += R"(,"colors":["#234567"])";
+            raw += "}";
+            return projectui::Buffer(raw.begin(),raw.end());
+        }
+        throw std::runtime_error("unknown fixture");
+    };
+    App app(services);
+    app.resize({970,620,96});
+    const auto& doc = app.session().document();
+    const auto base = doc.target();
+    const auto& tools = app.dock()->tools();
+    const auto open = [&](std::size_t i) {
+        click(app,gui::FileMenu);
+        click(app,gui::OpenFile);
+        CHECK(app.picker() == gui::Format::Open);
+        app.picked(path(i));
+        const auto end = std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while (app.reading() && std::chrono::steady_clock::now() < end) {
+            app.poll();
+            std::this_thread::yield();
+        }
+        CHECK(!app.reading() && !app.unsaved() && doc.target() == base && !doc.undo_depth());
+    };
+    const auto tap = [&](std::string_view op) {
+        (void)app.paint();
+        click(app,control(app,op));
+    };
+    open(0);
+    const std::string first(tools.pens.active_id());
+    CHECK(first.starts_with("user-v1-") && tools.radius_px == 2);
+    tap("brush.shape.soft"); // An edit does not change the registration ID.
+    CHECK(tools.shape == TipShape::Soft && tools.pens.active_id() == first);
+    for (std::size_t i=1; i<custom_limit; ++i) open(i);
+    auto state = inspect(app);
+    const auto catalog = state.at("brush_catalog").list();
+    CHECK(state.at("brush_capacity").as_int() == int(custom_limit));
+    CHECK(catalog.size() == presets::stock.size()+custom_limit);
+    CHECK(catalog.front().at("id").str() == "standard" && catalog.front().at("stock").flag());
+    CHECK(catalog.at(presets::stock.size()).at("id").str() == first);
+    CHECK(catalog.back().at("selected").flag() && !catalog.back().at("stock").flag());
+    const auto last = state.at("tools").at("pen_id").str();
+    CHECK(last != first && tools.pens.active_id() == last);
+    tap("brush.library.next"); // Browse wraps; no application until middle click.
+    CHECK(tools.pens.active_id() == last && inspect(app).at("brush_candidate").str() == first);
+    tap("brush.library.previous");
+    CHECK(inspect(app).at("brush_candidate").str() == last);
+    tap("brush.library.next");
+    tap("brush.pen.imported");
+    CHECK(tools.pens.active_id() == first && tools.shape == TipShape::Soft && tools.radius_px == 2);
+    tap("brush.pen.flat");
+    CHECK(tools.pens.active_id() == "flat");
+    open(custom_limit); // New entry + palette is a single rejected transaction at capacity.
+    CHECK(tools.pens.active_id() == "flat" && !tools.palette);
+    CHECK(contains(app.paint(true),u8"登録できるブラシは12本"));
+    open(custom_limit+1); // Canonical duplicate is selectable at capacity without replacing its label.
+    CHECK(tools.pens.active_id() == first && tools.shape == TipShape::Soft);
+    CHECK(tools.palette && *tools.palette == std::vector<std::uint32_t>{0x234567});
+    state = inspect(app);
+    CHECK(state.at("brush_catalog").list().size() == catalog.size());
+    CHECK(state.at("brush_catalog").list().at(presets::stock.size()).at("label").str() == "Synthetic pen 0");
+    click(app,dock::tab(dock::Kind::Brush));
+    tap("brush.pen.reset");
+    CHECK(tools.pens.active_id() == first && tools.shape == TipShape::Round && tools.radius_px == 2);
+    CHECK(doc.target() == base && !app.unsaved() && !doc.undo_depth());
+}
+
 void studio_color() {
     App app;
     CHECK(app.dock() && app.workbench());
@@ -143,6 +374,31 @@ void studio_color() {
         }
         CHECK(doc.target() == saved && pixel() == red && flat() == red);
     }
+}
+
+void studio_pressure_width() {
+    App app;
+    const auto& ui = *app.workbench();
+    const auto& doc = app.session().document();
+    click(app,wb::Actual);
+    click(app,gui::Size20);
+    click(app,gui::EditMenu);
+    CHECK(app.bounds(wb::PressureWidth).visible() && !ui.pressure_width_enabled());
+    click(app,wb::PressureWidth);
+    CHECK(ui.pressure_width_enabled() && ui.pressure_enabled() && !app.unsaved());
+    click(app,wb::Pressure);
+    CHECK(!ui.pressure_enabled() && ui.pressure_width_enabled());
+    const auto paper = ui.layout().visible;
+    const int u = x(paper), v = y(paper);
+    const auto at = ui.layout().pixel_at(u,v).value();
+    pen(app,A::Down,u,v,1);
+    pen(app,A::Up,u,v,0,11,false);
+    const auto& ink = doc.layers().canvas(1);
+    CHECK(ink.alpha(at.x,at.y) == 65535 && !ink.alpha(at.x,at.y+2));
+    mouse(app,A::Down,u+30,v);
+    mouse(app,A::Up,u+30,v,false);
+    CHECK(ink.alpha(at.x+30,at.y+8) == 65535 && !ink.alpha(at.x+15,at.y));
+    CHECK(doc.undo_depth() == 2);
 }
 
 void closed_dock() {
@@ -343,7 +599,10 @@ void typed_parity() {
 
 int main() {
     try {
+        slopigment::studio::livepaint_test::preset_import();
+        slopigment::studio::livepaint_test::preset_catalog();
         slopigment::studio::livepaint_test::studio_color();
+        slopigment::studio::livepaint_test::studio_pressure_width();
         slopigment::studio::livepaint_test::closed_dock();
         slopigment::studio::livepaint_test::typed_parity();
         slopigment::studio::livepaint_test::input_tests();

@@ -18,7 +18,10 @@
 | 画面配置 | Tabで左右欄の開閉、左右入替、各欄の折り畳み、F10メニュー、F6・Shift+F6で項目移動。 | 基本操作 |
 | レイヤー | Ctrl+Shift+Nで新規、選択、表示、ロック、不透明度、一覧移動。白紙は固定。 | 基本操作 |
 | Ctrl+D | 7タブ。Ctrl+Shift+Dで既定配置、Ctrl+F6で原稿とパネルを移動。幅240〜480 DIP、狭い場合は専用表示。 | 基本操作 |
+| ペンの選択・調整 | Ctrl+D → ブラシ。標準・Gペン・丸ペン・鉛筆・エアブラシ・平筆と最大12本の登録ブラシ。筆先、紙目、線幅・濃度への筆圧反映を変更。初期化は選択中の 1 本のみ。 | 基本操作 |
+| ブラシ・色のプリセット | ファイル→開くで .slpreset。ブラシは共有ルールでIDを付けて登録。色は色タブで選択。原稿・履歴は変更しません。単体助手は本人や実行側が渡したプリセット本文のみ登録します。 | 基本操作 |
 | 手ぶれ補正 | ツール設定とブラシ欄から0〜100％。初期値0。線・カラー・ウェット混色・消しゴムに共通。 | 原稿 |
+| 一筆の塗り重ね | 「均一」（既定）または「蓄積」。蓄積は一筆の経路が重なった箇所を濃くし、移動が止まっている間は濃くしません。ウェット混色と排他。 | 原稿 |
 | 色・ブラシ | 色相、彩度、明度、不透明度、前の色、試し塗り。ウェット混色、拾う量、塗布量を次の一筆に反映。 | 原稿 |
 | 合成の試し表示 | 通常・乗算・スクリーン、マスク、クリッピングを比較。保存される設定ではない。カラー原稿ではこのドックに制限あり。 | 試し表示 |
 | 投げ縄 | 縮小原稿で仮選択、追加、除外、交差、取消、選択用の履歴。描画のクリップは未接続。選択層がカラーの場合は制限あり。 | 試し表示 |
@@ -61,13 +64,33 @@ Ctrl+S は SLPJ 保存です。画像が必要なときは「ファイル」か�
 
 | 分類 | 操作 ID | 内容 | 範囲 |
 | --- | --- | --- | --- |
+| ブラシ | brush.pen.default | 標準の円形ペンを選択。各ペンの変更は作業中のみ保持 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.pen.g | 筆圧で太さが変わる線画用Gペンを選択 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.pen.fine | 細い丸ペンを選択 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.pen.pencil | 紙目と筆圧濃度のある鉛筆を選択 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.pen.airbrush | 外周をぼかすエアブラシを選択 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.pen.flat | 横長の平筆を選択 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.pen.imported | 登録ブラシ欄の中央に表示された候補を選択。未登録時は無効 | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.library.previous | 1つ前の登録ブラシを表示。現在のペンは切り替えない | Studio の制作パネルのみ |
+| ブラシ | brush.library.next | 1つ次の登録ブラシを表示。現在のペンは切り替えない | Studio の制作パネルのみ |
+| ブラシ | brush.pen.reset | 選択中のペンだけを初期値または読込時の値に戻す | Studio の操作ID。単体助手の対応操作は brush.profile (id) |
+| ブラシ | brush.grain | 原稿座標に固定した紙目の強さ。0で無効 | Studio の操作ID。単体助手の対応操作は brush.profile (grain) |
+| ブラシ | brush.pressure.width | 太さに筆圧を反映。編集メニューと同期 | Studio の操作ID。単体助手の対応操作は brush.profile (pressureWidth) |
+| ブラシ | brush.pressure.opacity | 濃度に筆圧を反映。編集メニューと同期 | Studio の操作ID。単体助手の対応操作は brush.profile (pressureOpacity) |
+| ブラシ | brush.shape.round | 円形の筆先を選択 | Studio の操作ID。単体助手の対応操作は brush.profile (shape) |
+| ブラシ | brush.shape.soft | 外周をぼかした筆先を選択 | Studio の操作ID。単体助手の対応操作は brush.profile (shape) |
+| ブラシ | brush.shape.flat | 横長の平筆を選択 | Studio の操作ID。単体助手の対応操作は brush.profile (shape) |
+| ブラシ | brush.shape.ink | 細い入り抜きに対応するインク筆先を選択 | Studio の操作ID。単体助手の対応操作は brush.profile (shape) |
+| ブラシ | brush.deposition.uniform | 一筆の重なりは最も濃い部分を採用（従来の標準） | Studio の操作ID。単体助手の対応操作は brush.profile (deposition) |
+| ブラシ | brush.deposition.buildup | 動いた距離に応じて一筆の重なりを塗り重ねる。静止中は増えず、ウェット混色とは排他 | Studio の操作ID。単体助手の対応操作は brush.profile (deposition) |
+| ブラシ | brush.preview.crossing | 見本だけを濃度70%の一筆の交差に切り替え、塗り重ねの違いを表示 | Studio の制作パネルのみ（単体助手の CLI・MCP には未接続） |
 | ブラシ | brush.size.px2 | 原稿と見本の太さを2 pxにする | 見本と実原稿を区別 |
 | ブラシ | brush.size.px4 | 原稿と見本の太さを4 pxにする | 見本と実原稿を区別 |
 | ブラシ | brush.size.px8 | 原稿と見本の太さを8 pxにする | 見本と実原稿を区別 |
 | ブラシ | brush.size.px12 | 原稿と見本の太さを12 pxにする | 見本と実原稿を区別 |
 | ブラシ | brush.size.px20 | 原稿と見本の太さを20 pxにする | 見本と実原稿を区別 |
 | ブラシ | brush.size.px36 | 原稿と見本の太さを36 pxにする | 見本と実原稿を区別 |
-| ブラシ | brush.preview.vary | 見本の線の両端で筆圧を下げ、太さと濃さを変える | 見本と実原稿を区別 |
+| ブラシ | brush.preview.vary | 見本の線の両端で筆圧を下げ、現在の筆圧設定で描く | 見本と実原稿を区別 |
 | ブラシ | brush.preview.opacity | 見本の半径を固定し、筆圧による濃さの変化を比べる | 見本と実原稿を区別 |
 | ブラシ | brush.preview.constant | 見本の全区間を同じ筆圧にする | 見本と実原稿を区別 |
 | ブラシ | brush.preview.pressure | 見本に与える補正済みの模擬筆圧の上限を決める。0なら塗らない | 見本と実原稿を区別 |

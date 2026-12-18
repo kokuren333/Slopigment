@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 #include "product/workbench/module.hpp"
+#include "product/panels/brush/pens.hpp"
 #include "modules/color/module.hpp"
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -12,12 +15,38 @@ struct Context {
     Target target;
     bool busy{};
 };
+inline constexpr std::size_t palette_limit = 24;
 struct Tools {
     color::Rgba16 foreground{0,0,0,65535};
     int radius_px{4};
     int pickup{0}, deposit{65535}; // 0..65535
     bool wet{}, lasso{};
     int stabilization{}; // 0..100, shared by the brush and eraser. Zero is unfiltered.
+    // Local Studio presets only. The immutable 0xRRGGBB list is not document data.
+    std::shared_ptr<const std::vector<std::uint32_t>> palette{};
+    TipShape shape{TipShape::Round};
+    int grain{}; // 0..100
+    bool pressure_width{}, pressure_opacity{true};
+    brush_panel::PenBank pens{};
+    Deposition deposition{Deposition::Uniform};
+    int spacing_px{};
+
+    [[nodiscard]] brush_panel::PenSettings pen() const {
+        return {radius_px, stabilization, pickup, deposit, wet, pressure_width, pressure_opacity, shape, grain, deposition, spacing_px};
+    }
+    void apply(brush_panel::PenSettings settings) {
+        radius_px = settings.radius_px;
+        stabilization = settings.stabilization;
+        pickup = settings.pickup;
+        deposit = settings.deposit;
+        wet = settings.wet;
+        pressure_width = settings.pressure_width;
+        pressure_opacity = settings.pressure_opacity;
+        shape = settings.shape;
+        grain = settings.grain;
+        deposition = settings.deposition;
+        spacing_px = settings.spacing_px;
+    }
 };
 struct Control {
     surface::Action hit;

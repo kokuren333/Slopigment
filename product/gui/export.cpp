@@ -7,6 +7,10 @@
 #include "product/generation/layerio/layers.hpp"
 #endif
 #include "product/workbench/module.hpp"
+#ifdef SLOP_PANEL_host
+#include "product/panels/host/host.hpp"
+#include "product/presets/module.hpp"
+#endif
 #include "modules/psd/module.hpp"
 #include <algorithm>
 #include <chrono>
@@ -16,6 +20,15 @@
 
 namespace slopigment::studio::gui {
 namespace {
+#ifdef SLOP_PANEL_host
+static_assert(presets::max_colors == dockui::palette_limit);
+bool preset_file(const Path& path) {
+    auto ext = path.extension().u8string();
+    for (auto& c : ext) if (c >= u8'A' && c <= u8'Z') c += u8'a'-u8'A';
+    return ext == u8".slpreset";
+}
+#endif
+
 bool extension(const Path& path, Format format) {
     auto ext = path.extension().u8string();
     for (auto& c : ext) if (c >= u8'A' && c <= u8'Z') c += u8'a'-u8'A';
@@ -145,6 +158,7 @@ void App::request_file(Format format, bool close, bool save_as) {
         return;
     }
     format_ = format;
+    if (format == Format::Open) opening_ = doc().target();
     expected_.reset();
     save_close_ = close;
     copying_ = bool(opened_);
@@ -178,9 +192,24 @@ void App::picked(Path path) {
         return;
     }
     try {
+#ifdef SLOP_PANEL_host
+        if (format_ == Format::Open && preset_file(path)) {
+            read_stop_ = std::stop_source{};
+            read_preset_ = std::async(std::launch::async,[path,files=services_.files,
+                                                         stop=read_stop_.get_token()] {
+                if (stop.stop_requested()) return std::optional<presets::Preset>{};
+                const auto bytes = files.read(path, presets::max_bytes);
+                if (stop.stop_requested() || bytes.size() > presets::max_bytes)
+                    return std::optional<presets::Preset>{};
+                return presets::parse(std::string(bytes.begin(), bytes.end()));
+            });
+            show(Page::Reading);
+            return;
+        }
+#endif
         if (format_ == Format::Slpj && !path.has_extension()) path += ".slpj";
         if (!extension(path,format_)) {
-            save_failed(format_ == Format::Open ? u8"SLPJ、PNG または PSD を選んでください" :
+            save_failed(format_ == Format::Open ? u8"SLPJ、PNG、PSD または .slpreset を選んでください" :
                         format_ == Format::Slpj ? u8"拡張子 .slpj を指定してください" :
                         format_ == Format::Psd ? u8"拡張子 .psd を指定してください" : u8"拡張子 .png を指定してください");
             return;
@@ -213,6 +242,26 @@ void App::picked(Path path) {
         save_to(std::move(path));
     } catch (...) { save_failed(u8"ファイルを確認できませんでした"); }
 }
+
+#ifdef SLOP_PANEL_host
+void App::poll_preset() {
+    if (press_ || read_preset_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    std::optional<presets::Preset> preset;
+    try { preset = read_preset_.get(); } catch (...) {}
+    if (page_ != Page::Reading || read_stop_.stop_requested()) return;
+    dismiss();
+    complete_request();
+    if (!preset || !dock_ || !on_workbench()) {
+        notify(u8"プリセットを読み込めません。形式、版、値の範囲を確認してください");
+        return;
+    }
+    try {
+        auto result = dock_->import_preset(opening_, *preset);
+        if (result.verdict == Verdict::Ready) studio_layout();
+        notify(std::move(result.message));
+    } catch (...) { notify(u8"プリセットの表示を完了できませんでした"); }
+}
+#endif
 
 void App::poll_open() {
     if (press_ || read_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;

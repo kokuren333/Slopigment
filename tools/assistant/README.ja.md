@@ -86,6 +86,46 @@ JSONL
 
 `catalog.coverage` の `access` で `bound`（接続）、`partial`（一部）、`gui_only`（画面専用）、`unsupported`（未対応）、`reserved`（予約）を区別できます。後三者は `status=unbound` です。画面の ID は検索用です。`bindings` から実行する操作を特定し、引数と制約を `describe` で確認してください。
 
+### ペンを選び、設定を調整して描く
+
+単体モードの `brush.profile` は、Studio と同じ標準ペンの初期値を出発点に、同じ描画エンジンで描きます。ペン種の指定だけで次の一筆のブラシ設定を読み直します。`profile` を省略すると指定した設定だけを変えます。値を何も指定しない呼出しは現在の設定を返します。CLI では `describe brush.profile`、MCP では `tools/list` で型と列挙値を確認できます。
+
+| `profile` | ペン |
+| --- | --- |
+| `standard` | 標準 |
+| `g` | Gペン |
+| `fine` | 丸ペン |
+| `pencil` | 紙目ありの鉛筆 |
+| `airbrush` | ぼかし筆先のエアブラシ |
+| `flat` | 横長の平筆 |
+
+次の列を同じ `--jsonl` に渡します。MCP の `tools/call` では `op` が `name`、`args` が `arguments` です。
+
+~~~jsonl
+{"op":"document.create","args":{"width":64,"height":48}}
+{"op":"workspace.control","args":{"control":"brush"}}
+{"op":"brush.profile","args":{"profile":"pencil","radius":5,"grain":65,"ifTarget":{"document":1,"revision":0,"layer":1}}}
+{"op":"pen.samples","args":{"samples":[{"action":"down","x":8,"y":10,"pressure":256},{"action":"update","x":39,"y":11,"pressure":960},{"action":"up"}]}}
+{"op":"brush.profile","args":{"profile":"g","pressureOpacity":false}}
+{"op":"pen.samples","args":{"samples":[{"action":"down","x":8,"y":33,"pressure":256},{"action":"update","x":39,"y":34,"pressure":960},{"action":"up"}]}}
+{"op":"brush.profile","args":{}}
+{"op":"document.render","args":{}}
+~~~
+
+- `radius` は半径 1〜1024 px。`spacing` は半径以下で、0 は自動です。`pressureWidth` を有効にすると実効間隔は 1 px で、返値の `effectiveSpacing` で確認できます。ペン種を指定したときは間隔を 0 に戻します。以前の `brush.set` を使う場合も半径・間隔は変更でき、間隔の省略時は従来どおり 0 です。
+- `shape` は `round`、`ink`、`soft`、`flat`。`grain` と `stabilization` はそれぞれ 0〜100。真偽値の `pressureWidth` と `pressureOpacity` は太さと濃度への筆圧を独立に設定します。返値の `profile` は最後に選んだペン種であり、その後に値を変更しても変わりません。
+- 設定だけでは画素、原稿の版、Undo・Redo は変わりません。着筆中、ゼロ圧での接触中、補正試し書き中は受け付けません。古い `ifTarget` を渡したときや値が不正なときも設定は変わりません。設定はプロセス中だけ保持します。
+- 現在の道具は自動で切り替えません。`workspace.control` で `brush` を選んでから描きます。消しゴムは丸形・紙目なしのままで、筆圧の反映設定は共有します。`color.density` の全体濃度はプロファイル切替で変わりません。
+- `deposition` は `uniform`（均一）または `buildup`（移動に応じて重ねる）。`wet`、`pickup`、`deposit` も設定できます。ウェット混色と重ね付きは併用できません。既定の標準ペンに限り、返値にこれら4項目がない場合は `uniform`、`false`、`0`、`65535` です。
+- 操作対象は単体モードの原稿だけです。前景色は黒のまま。ウェット設定は選択層の既存色を拾うもので、前景色・色見本は変更しません。Studio の画面や `--session` の共有原稿に描いたり、ファイルを読んだりできません。
+
+### AIが作ったペンを再ビルドなしで使う
+
+1. [プリセット形式](../../docs/PRESETS.ja.md)に合わせた .slpreset の UTF-8 **本文**を `brush.register` の `preset` に文字列として渡します。原稿を開く前にも登録でき、ファイル名・URLは受け付けません。
+2. `brush.presets` で標準6本と登録したペンの `id`、表示名、元の設定を確認できます。登録自体は選択中のペン・原稿・履歴を変えません。色見本を含めても適用せず、`ignoredColors` に件数を返します。
+3. 同じプロセスで原稿を開き、`brush.profile` に `{"id":"登録結果の preset.id"}` を渡します。必要なら `radius` などを同じ引数で上書きし、`pen.samples` で描きます。指定を省くと現在の設定だけを調整します。
+4. 元の設定が同じペンは名前や書式が異なっても同じ ID になり、最初の表示名を残します。一覧は最大12本の追加までで、ID を指定して選び直すと元の設定に戻ります。登録はプロセス終了で消えます。Studio でも使う場合は、同じ本文を .slpreset として保存して Studio から読み込みます。自動同期や保存は行いません。
+
 ### 手ぶれ補正を試す
 
 `"$app" describe brush.stabilization` で版 1 の型を確認し、同じ `--jsonl` プロセスに次の行を渡します。MCP では `tools/call` の `name` と `arguments` に各行の `op` と `args` を指定します。
@@ -111,7 +151,7 @@ JSONL
 - ペンの `pressure` は 0〜1024 です。0 は実測ゼロ、省略と `null` は未報告です。既定で筆圧軸を想定します。未報告でも固定最大で描くには各接触点で `pressure_expected:false` を明示します。一度報告があった一筆での欠測とゼロは補間を切ります。マウスは筆圧と `in_range` を指定できません。
 - `update` で `contact:false` にすると離筆、`in_range:false` は取消です。明示的な `up` と `cancel` に最終描点はありません。終了通知の座標は記録だけに使います。`pen.ink` は既に補正した `begin,move,end,cancel` と `sample`（0〜65535 の筆圧）を受け取ります。`end` に接触中の最終点を渡せます。`pen.samples` と一筆の途中で切り替えることはできません。
 - `stamp` は省略または全 0 が旧形式です。採番するなら `connection,contact,sequence` はすべて正の 64 bit 符号なし整数で、接続、同一接続内の接地、同一接地内の通知順に増やします。接地後に古い通知を再送しても受理されません。採番開始後は同じ入力元で旧形式に戻せません。`disconnect` は所有中の `source` と `stamp.connection` だけで取り消し、次は新しい接続番号を使います。
-- 一回の配列は一筆の一部または一筆全体です。離筆と取消は末尾に置きます。生入力は既存の `InputFilter::process_detailed` で判定し、補正した点を `Session::mapped_ink` に渡します。`pen.ink` の座標は補正済みとして手ぶれ補正を省き、同じ文書処理を通ります。`events` の `calibrated` と `sample.pressure` が濃度適用前後の値です。`pen.last` は直近に受理した入力一回分だけを保存します。`result.batch` を同じ設定・対象・直前状態に再送できます。長期の記録や再読込機能はありません。
+- 一回の配列は一筆の一部または一筆全体です。離筆と取消は末尾に置きます。生入力は既存の `InputFilter::process_detailed` で判定し、補正した点を `Session::mapped_ink` に渡します。`pen.ink` の座標は補正済みとして手ぶれ補正を省き、同じ文書処理を通ります。`events` の `calibrated` は校正済み筆圧です。可変幅では描点ごとに濃度を計算するため、`sample.pressure` にも校正済み筆圧が入ります。補正済みの座標を `pen.ink` で再生する場合は、筆圧に元の校正済み値を指定してください。固定幅で濃度反映済みの `sample.pressure` や `tail.pressure` を使うと、濃度が二重に反映される場合があります。`pen.last` は直近に受理した入力一回分だけを保存します。`result.batch` を同じ設定・対象・直前状態に再送できます。長期の記録や再読込機能はありません。
 - `pressure.control` で `start`、`pressure.line` で弱・中・強の各一筆、`pressure.preview` で別紙上の補正前後を確認し、`pressure.control` の `accept` で適用します。`reset` は再測定、`default` と `fixed` は候補、`cancel` は変更せず終了です。機器の区別には最大 16 組の合成トークンと方式だけを使います。
 
 ### 合成提案

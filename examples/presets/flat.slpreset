@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "name": "平筆",
+  "brush": {
+    "radius_px": 12,
+    "stabilization": 15,
+    "wet": false,
+    "pickup": 0,
+    "deposit": 65535,
+    "shape": "flat",
+    "grain": 0,
+    "pressure_width": true,
+    "pressure_opacity": false
+  }
+}
