@@ -67,6 +67,14 @@ int main() try {
         CHECK(doc.layers().layer_at(1).id==ref && doc.locked(ref) && !doc.layers().layer_at(1).visible);
         CHECK(doc.layers().name(ref)=="Reference" && doc.locked(original));
         auto pixel=doc.layer_pixels(ref);
+        if(pixel.pixel(63,10)!=color::from_srgb8({255,0,0,255})) {
+            std::cerr<<"BMP top_down="<<top_down<<" rgb32="<<rgb32<<" damage="<<result.damage.left<<","<<result.damage.top<<","<<result.damage.right<<","<<result.damage.bottom<<"\n";
+            auto print=[](const color::Rgba16& p){std::cerr<<" ["<<p.r<<","<<p.g<<","<<p.b<<","<<p.a<<"]";};
+            for(int yy=9;yy<=12;++yy){for(int xx=62;xx<=65;++xx) print(pixel.pixel(xx,yy));std::cerr<<"\n";}
+            std::cerr<<"expected:";print(color::from_srgb8({255,0,0,255}));std::cerr<<"\nBMP pixel bytes: ";
+            for(std::size_t ii=54;ii<b.size();++ii)std::cerr<<int(b[ii])<<",";
+            std::cerr<<"\n";
+        }
         CHECK(pixel.pixel(63,10)==color::from_srgb8({255,0,0,255}));
         CHECK(pixel.pixel(64,10)==color::from_srgb8({0,255,0,255}));
         CHECK(pixel.pixel(63,11)==color::from_srgb8({0,0,255,255}));
