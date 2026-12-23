@@ -73,19 +73,19 @@ static void parse_check(const Document& doc,const std::vector<std::uint8_t>& byt
         CHECK(unicode_len==4+2*count+2);
         for(unsigned j=0;j<count;++j)l.name.push_back(static_cast<std::uint16_t>(r.get(2)));
         CHECK(r.get(2)==0);
-        const bool locked=i==1||i==4;
+        const bool locked=i==0||i==3;
         if(locked){CHECK(r.str(4)=="8BIM" && r.str(4)=="lspf" && r.get(4)==4 && r.get(4)==7);}
         CHECK(r.p==end);
         layers.push_back(l);
     }
-    CHECK(layers[0].name==std::vector<std::uint16_t>{0x7a7a}); // 空
-    CHECK(layers[1].name==std::vector<std::uint16_t>({0x975e,0x8868,0x793a})); // 非表示
+    CHECK(layers[4].name==std::vector<std::uint16_t>{0x7a7a}); // 空
+    CHECK(layers[3].name==std::vector<std::uint16_t>({0x975e,0x8868,0x793a})); // 非表示
     CHECK(layers[2].name==std::vector<std::uint16_t>({0x5f69,0x8272})); // 彩色
-    CHECK(layers[3].name==std::vector<std::uint16_t>({0x7dda,0x753b,0xd83d,0xdd8a})); // 線画🖊
-    CHECK(layers[4].name==std::vector<std::uint16_t>({'P','a','p','e','r'}));
-    CHECK(layers[0].ww==1 && layers[0].hh==1);
-    CHECK(layers[1].flags&2);
-    CHECK(layers[2].opacity==128 && layers[3].opacity==255 && layers[1].opacity==156);
+    CHECK(layers[1].name==std::vector<std::uint16_t>({0x7dda,0x753b,0xd83d,0xdd8a})); // 線画🖊
+    CHECK(layers[0].name==std::vector<std::uint16_t>({'P','a','p','e','r'}));
+    CHECK(layers[4].ww==1 && layers[4].hh==1);
+    CHECK(layers[3].flags&2);
+    CHECK(layers[2].opacity==128 && layers[1].opacity==255 && layers[3].opacity==156);
     // At (x,y) every layer is still the native independent channel before
     // visibility/opacity, even when it is hidden. Also prove no ink outside
     // the cropped record was lost.
@@ -100,7 +100,7 @@ static void parse_check(const Document& doc,const std::vector<std::uint8_t>& byt
         }
         for(int y=0;y<h;++y)for(int x=0;x<w;++x) {
             color::Srgba8 px{255,255,255,255};
-            if(i!=4)px=color::to_srgb8(doc.layer_pixels(doc.layers().layer_at(4-i).id).pixel(x,y));
+            if(i!=0)px=color::to_srgb8(doc.layer_pixels(doc.layers().layer_at(i).id).pixel(x,y));
             CHECK(decoded[std::size_t(y*w+x)]==std::array<int,4>{px.r,px.g,px.b,px.a});
         }
     }

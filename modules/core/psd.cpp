@@ -248,9 +248,8 @@ void merged(File& file,const std::vector<Layer>& layers,int width,int height) {
     for(int y=0;y<height;++y) {
         std::fill(line.begin(),line.end(),white);
         int left=width,right=0;
-        // File order is top to bottom, compose from white upward.
-        for(auto it=layers.rbegin();it!=layers.rend();++it) {
-            const auto& l=*it;
+        // PSD layer records and the core stack both run bottom to top.
+        for(const auto& l:layers) {
             if(!l.pixels || !l.info.visible || !l.info.opacity || y<l.box.top || y>=l.box.bottom)
                 continue;
             left=std::min(left,l.box.left);right=std::max(right,l.box.right);
@@ -293,7 +292,7 @@ void export_psd(const Document& doc,const std::filesystem::path& path) {
     std::vector<Layer> layers;
     layers.reserve(model.layer_count());
     U64 info_size=2;
-    for(std::size_t i=model.layer_count();i-- > 0;) {
+    for(std::size_t i=0;i<model.layer_count();++i) {
         const auto info=model.layer_at(i);
         Layer l{info,{0,0,w,h},i==0||doc.locked(info.id),std::nullopt,{}};
         std::string name="Paper";
