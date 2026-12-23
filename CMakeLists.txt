@@ -8,7 +8,7 @@ endif()
 
 add_library(slopigment_seed STATIC
     canvas.cpp stroke.cpp layer_model.cpp pigment.cpp
-    modules/brush/module.cpp modules/color/module.cpp modules/core/module.cpp modules/core/dry_color.cpp modules/core/checkpoint.cpp modules/core/selection.cpp modules/core/psd.cpp
+    modules/brush/module.cpp modules/color/module.cpp modules/core/module.cpp modules/core/dry_color.cpp modules/core/checkpoint.cpp modules/core/selection.cpp modules/core/reference_adopt.cpp modules/core/reference_image.cpp modules/core/psd.cpp
     modules/input/module.cpp modules/rendering/module.cpp
     modules/animation/module.cpp modules/animation/checkpoint.cpp modules/animation/render.cpp)
 target_compile_features(slopigment_seed PUBLIC cxx_std_20)
@@ -35,6 +35,7 @@ if(BUILD_TESTING)
     seed_test(dry_color_document verification/dry_color_document.cpp)
     seed_test(wet_color_document verification/wet_color_document.cpp)
     seed_test(selection_document verification/selection_document.cpp)
+    seed_test(reference_image verification/reference_image.cpp)
     add_executable(seed_test_psd verification/psd.cpp)
     target_link_libraries(seed_test_psd PRIVATE slopigment_seed)
     add_test(NAME psd_export COMMAND seed_test_psd "${CMAKE_CURRENT_BINARY_DIR}/psd-fixture")
@@ -94,4 +95,8 @@ endif()
 
 if(BUILD_TESTING)
     add_test(NAME cli_psd COMMAND "${CMAKE_COMMAND}" "-DCLI=$<TARGET_FILE:slopigment2_cli>" "-DROOT=${CMAKE_CURRENT_BINARY_DIR}/cli-psd" -P "${CMAKE_CURRENT_SOURCE_DIR}/verification/cli_psd_test.cmake")
+endif()
+
+if(BUILD_TESTING)
+    add_test(NAME cli_reference COMMAND "${CMAKE_COMMAND}" "-DCLI=$<TARGET_FILE:slopigment2_cli>" "-DROOT=${CMAKE_CURRENT_BINARY_DIR}/cli-reference" -P "${CMAKE_CURRENT_SOURCE_DIR}/verification/cli_reference_test.cmake")
 endif()

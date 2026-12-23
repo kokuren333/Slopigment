@@ -165,7 +165,8 @@ public:
     // boundary and record the insertion position in the single history edit.
     [[nodiscard]] Result accept_rgba8(Target expected, int x, int y, int width, int height,
                                       std::span<const std::uint8_t> bytes,
-                                      LayerPosition position = LayerPosition::Top);
+                                      LayerPosition position = LayerPosition::Top,
+                                      bool protect_reference = false);
 
     // History covers strokes and accepted layers in commit order. Recreating
     // a removed layer gives it a fresh ID. Reacquire canvas views after Undo.
@@ -208,6 +209,7 @@ private:
         // surface restored by undoing its subsequent tile edits in order.
         std::variant<std::shared_ptr<const Canvas>, std::shared_ptr<color::Surface>> pixels;
         std::uint16_t opacity{65535};
+        bool reference{}; // initial hidden, locked reference layer
     };
     using ColorEdit = std::shared_ptr<ColorStroke>;
     using MaskEdit = std::shared_ptr<SelectionEdit>;

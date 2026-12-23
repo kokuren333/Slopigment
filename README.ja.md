@@ -2,7 +2,7 @@
 
 公開元: [kokuren333/Slopigment @ 9e650a607b5412d8964dff4abe2e3225e5868966](https://github.com/kokuren333/Slopigment/tree/9e650a607b5412d8964dff4abe2e3225e5868966)。旧製品のmainには入れていない。旧StudioのGUI・CLI統合を持ち込まず、独立したC++20コアとCLIを実装する。GUI、MCP、旧SLPJ原稿変換は未対応。
 
-**AIから操作するには [CLIの説明](cli/README.ja.md) を参照。** Windows向けバイナリはWindows CIの実行結果を確認すること。
+**AIから操作するには [CLIの説明](cli/README.ja.md) を参照。** レイヤー名、レイヤー付き [PSD書き出し](docs/PSD.ja.md)、独立した非表示・保護済み [参照画像の取り込み](docs/REFERENCE-IMAGE.ja.md)（PNG/JPEG/BMP）に対応。 Windows向けバイナリはWindows CIの実行結果を確認すること。
 
 ## そのまま残したもの
 
