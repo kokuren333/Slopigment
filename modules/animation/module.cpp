@@ -202,4 +202,8 @@ Verdict Timeline::set_opacity(CelTarget expected, int opacity) {
     if (auto status = edit_check(expected); status != Verdict::Ready) return status;
     return mutable_document(expected.cel).set_opacity(expected.document, opacity);
 }
+Verdict Timeline::set_name(CelTarget expected, std::string_view name) {
+    if (auto status = edit_check(expected); status != Verdict::Ready) return status;
+    return mutable_document(expected.cel).set_name(expected.document, name);
+}
 } // namespace slopigment::studio::animation

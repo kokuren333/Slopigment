@@ -183,6 +183,9 @@ public:
     [[nodiscard]] Verdict set_locked(Target expected, bool locked);
     [[nodiscard]] Verdict set_visible(Target expected, bool visible);
     [[nodiscard]] Verdict set_opacity(Target expected, int opacity);
+    // Metadata edit; UTF-8, max 4096 bytes (SLCR limit), empty clears the name.
+    // Lock protects pixels, not the editable name. Not a stroke history entry.
+    [[nodiscard]] Verdict set_name(Target expected, std::string_view name);
 
 private:
     struct Segment {

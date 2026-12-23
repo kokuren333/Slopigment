@@ -91,6 +91,7 @@ public:
     [[nodiscard]] Verdict lock_layer(CelTarget, bool);
     [[nodiscard]] Verdict set_visible(CelTarget, bool);
     [[nodiscard]] Verdict set_opacity(CelTarget, int);
+    [[nodiscard]] Verdict set_name(CelTarget, std::string_view);
 
 private:
     friend class TimelineCheckpoint;

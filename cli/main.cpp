@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "modules/core/checkpoint.hpp"
+#include "modules/core/psd.hpp"
 #include "modules/animation/checkpoint.hpp"
 #include "modules/animation/render.hpp"
 #include <charconv>
@@ -26,12 +27,12 @@ namespace fs = std::filesystem;
 namespace {
 constexpr std::size_t max_line = 1024 * 1024;
 using Args = std::vector<std::string>;
-std::string json(std::string_view s) {
+std::string json(std::string_view s, bool valid_utf8 = false) {
     static constexpr char h[] = "0123456789abcdef";
     std::string r = "\"";
     for (unsigned char c : s) {
         if (c == '"' || c == '\\') { r += '\\'; r += static_cast<char>(c); }
-        else if (c < 32 || c >= 127) {
+        else if (c < 32 || (c >= 127 && !valid_utf8)) {
             // All CLI diagnostics are ASCII. Escape arbitrary system-error bytes
             // to keep even a native codepage error valid JSON.
             r += "\\u00"; r += h[c >> 4]; r += h[c & 15];
@@ -219,7 +220,7 @@ struct Session {
     static bool guarded(std::string_view op) {
         return op=="stroke"||op=="select-edit"||op=="undo"||op=="redo"||op=="layer-new"||
             op=="layer-select"||op=="layer-lock"||op=="layer-visible"||op=="layer-opacity"||
-            op=="save"||op=="export";
+            op=="save"||op=="export"||op=="layer-name"||op=="export-psd";
     }
     std::string timeline_info() {
         const auto& t=anim();const auto f=t.rate();
@@ -377,6 +378,7 @@ struct Session {
             if(timeline)invalid("use anim-save for a timeline");exact(a,2);core::checkpoint::save(x,path(a[1]),x.color_capacity());return "";
         }
         if(op=="export") {exact(a,2);bmp(x,path(a[1]));return "";}
+        if(op=="export-psd"){exact(a,2);core::psd::export_psd(x,path(a[1]));return "";}
         if(op=="info") {
             exact(a,1);
             std::string s=",\"width\":"+std::to_string(x.layers().width())+
@@ -387,7 +389,8 @@ struct Session {
                 const auto l=x.layers().layer_at(i);
                 if(i)s+=",";
                 s+="{\"id\":"+std::to_string(l.id)+",\"visible\":"+boolean(l.visible)+
-                   ",\"opacity\":"+std::to_string(l.opacity)+",\"locked\":"+boolean(i&&x.locked(l.id))+"}";
+                   ",\"opacity\":"+std::to_string(l.opacity)+",\"locked\":"+boolean(i&&x.locked(l.id))+
+                   ",\"name\":"+json(i?x.layers().name(l.id):std::string_view("Paper"),true)+"}";
             }
             return s+"]";
         }
@@ -395,6 +398,7 @@ struct Session {
         if(op=="layer-select"){exact(a,2);const auto layer=positive(a[1]);ready(timeline?timeline->select_layer(cel(),layer):d->select_layer(target,layer));return "";}
         if(op=="layer-lock"){exact(a,2);const auto value=flag(a[1]);ready(timeline?timeline->lock_layer(cel(),value):d->set_locked(target,value));return "";}
         if(op=="layer-visible"){exact(a,2);const auto value=flag(a[1]);ready(timeline?timeline->set_visible(cel(),value):d->set_visible(target,value));return "";}
+        if(op=="layer-name"){exact(a,2);ready(timeline?timeline->set_name(cel(),a[1]):d->set_name(target,a[1]));return "";}
         if(op=="layer-opacity"){exact(a,2);const auto value=integer(a[1],0,65535);ready(timeline?timeline->set_opacity(cel(),value):d->set_opacity(target,value));return "";}
         if(op=="undo"||op=="redo") {
             exact(a,1);const auto r=op=="undo"?(timeline?timeline->undo(cel()):d->undo(target)):(timeline?timeline->redo(cel()):d->redo(target));result(r);
@@ -522,12 +526,12 @@ int entry(const std::vector<fs::path>& a) {
     _setmode(_fileno(stdin),_O_BINARY);_setmode(_fileno(stdout),_O_BINARY);
 #endif
     if(a.size()==1)return process(std::cin);
-    if(a.size()==2&&a[1]==L"--version"){std::cout<<"slopigment2 CLI 0.3 (SLCR v1, SLAN v1)\n";return 0;}
+    if(a.size()==2&&a[1]==L"--version"){std::cout<<"slopigment2 CLI 0.4 (SLCR v1, SLAN v1, PSD export)\n";return 0;}
     if(a.size()==2&&a[1]==L"--help"){
         std::cout<<"slopigment2 [--script PATH | --version | --help]\n"
           "UTF-8 commands on stdin; JSON lines on stdout.\n"
-          "new W H [standard|a4]; open PATH [standard|a4]; save PATH; export PATH.bmp; info\n"
-          "layer-new; layer-select ID; layer-lock 0|1; layer-visible 0|1; layer-opacity 0..65535\n"
+          "new W H [standard|a4]; open PATH [standard|a4]; save PATH; export PATH.bmp; export-psd PATH.psd; info\n"
+          "layer-new; layer-select ID; layer-lock 0|1; layer-visible 0|1; layer-opacity 0..65535; layer-name TEXT\n"
           "brush SHAPE RADIUS GRAIN R G B A WIDTH_PRESSURE OPACITY_PRESSURE DENSITY\n"
           "stroke X Y PRESSURE [X Y PRESSURE ...]; undo; redo; pixel ID|composite X Y\n"
           "wet PICKUP DEPOSIT; select-edit ACTION TRANSFORM L T R B DX DY [MASK16_PATH]\n"
