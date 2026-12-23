@@ -86,7 +86,7 @@ Undo/Redo のサイズ・件数は別で、そのまま。ファイルだけで�
 全 34,806,376 画素が期待した RGBA16 値、8,580 タイル、端のパディングはゼロ。
 そのまま再編集して Undo も確認した。
 
-Linux VM / GCC 14.2 Release、各1回（ファイルキャッシュ未制御、一般性能・Wasm
+ストリーム保存導入前の Linux VM / GCC 14.2 Release、各1回（ファイルキャッシュ未制御、一般性能・Wasm
 ・Windowsの値ではない）:
 
 | 描画量 | 有効画素 / タイル | SLCRファイル | 描画 / 保存 / 読込 | 描画+保存 / 読込時の最大 RSS |
@@ -94,7 +94,7 @@ Linux VM / GCC 14.2 Release、各1回（ファイルキャッシュ未制御、�
 | 疎 | 6,901 / 4 | 131,153 B | 1 / 1 / 1 ms | 9,344 / 9,472 KiB |
 | 1面密 | 34,806,376 / 8,580 | 278,493,969 B | 2,594 / 1,636 / 799 ms | 556,448 / 549,012 KiB |
 
-保存・読込のピークには面のデータと連続したファイル入出力バッファが重なる。
+この旧実装での保存・読込ピークには面のデータと連続したファイル入出力バッファが重なる。
 デフォルトでは密なテストを登録しない（約 0.55 GiB RAM と 279 MB ローカル領域を使用）。
 疎なケースと通常上限のテストはデフォルトでも実行する。密なテストの再現手順:
 
@@ -103,3 +103,33 @@ cmake -S . -B build-a4 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DSLOPIGMEN
 cmake --build build-a4 --parallel
 ctest --test-dir build-a4 -C Release -R 'a4_' --output-on-failure
 ```
+
+#### ストリーム保存
+
+`checkpoint::save` は全体サイズ・タイル上限を先に検査した後、SLCR v1 を
+64 KiB 作業バッファとレイヤーごとのタイル参照一覧で同じ親ディレクトリの一時ファイルへ
+順次書く。失敗時に既存の保存先を置き換えない。 `encode` とビット列生成処理を共用し、
+密/疎 A4 と透明 RGBA 上書きを含む混在レイヤーで旧実装とバイト一致を確認した。
+`open` / `decode` は変更していないため、読込側には同じメモリ上の制約が残る。
+
+同じ密な A4 のファイルを開いたプロセスから別々に fork し、各子で保存だけを実行。
+Linux `wait4` で計測した子のピーク RSS は旧 548,104 KiB → 新 276,540 KiB
+（約49.55%減、子が継承した面データ込み）。1回の保存は 1,056 → 659 ms
+（キャッシュ未制御。性能保証ではない）。Windows・GUI・Wasm は未検証。
+
+手動再現（`OLD` は旧ツリーの CMake ビルド成果物ディレクトリ、`build` は新版）:
+
+```sh
+c++ -std=c++20 -O3 -I . verification/stream_save_probe_linux.cpp "$OLD/libslopigment_seed.a" -o build/old-save-probe
+c++ -std=c++20 -O3 -I . verification/stream_save_probe_linux.cpp build/libslopigment_seed.a -o build/new-save-probe
+build/old-save-probe "$OLD/a4-dense.slcr" build/old-dense.slcr measure
+build/new-save-probe "$OLD/a4-dense.slcr" build/new-dense.slcr measure
+cmp build/old-dense.slcr build/new-dense.slcr
+printf '%s' preserved > build/fault.slcr
+build/new-save-probe "$OLD/a4-sparse.slcr" build/fault.slcr limit-write
+test "$(cat build/fault.slcr)" = preserved
+test -z "$(find build -maxdepth 1 -name '.slcr-stage-*' -print)"
+```
+
+故障注入は96 KiBのファイルサイズ上限を設定し、少なくとも1ブロックを書けた後に
+書込エラーを起こす。既存先の中身と一時ファイルの掃除を確認した。

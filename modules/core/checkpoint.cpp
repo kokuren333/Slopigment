@@ -52,18 +52,41 @@ constexpr int side = LayerPixels::side;
 constexpr std::uint8_t visible = 1, locked = 2, rgba = 4;
 
 [[noreturn]] void invalid(const char* message) { throw std::invalid_argument(message); }
-struct Writer {
-    std::vector<std::uint8_t> data;
-    std::size_t limit;
-    void reserve_bytes(std::size_t n) const {
-        if (n > limit - data.size()) throw std::length_error("SLCR byte limit");
+template<class Sink> struct Writer {
+    Sink sink;
+    std::size_t remaining;
+    std::array<std::uint8_t, 64u * 1024> block;
+    std::size_t used{};
+    void flush() {
+        if (used) {
+            sink(std::span{block}.first(used));
+            used = 0;
+        }
+    }
+    void reserve_bytes(std::size_t n) {
+        if (n > remaining) throw std::length_error("SLCR byte limit");
+        if (n > block.size() - used) flush();
+        remaining -= n;
     }
     void put(std::uint64_t x, unsigned n) {
         reserve_bytes(n);
-        for (unsigned i = 0; i < n; ++i) data.push_back(static_cast<std::uint8_t>(x >> (8*i)));
+        for (unsigned i = 0; i < n; ++i) block[used++] = static_cast<std::uint8_t>(x >> (8*i));
+    }
+    void bytes(std::span<const std::uint8_t> data) {
+        // Names and the magic word are individually much smaller than one block.
+        if (data.size() > block.size()) throw std::logic_error("oversized SLCR wire field");
+        reserve_bytes(data.size());
+        std::copy(data.begin(), data.end(), block.begin() + used);
+        used += data.size();
     }
     void pixel(std::uint16_t a) { put(a, 2); }
-    void pixel(color::Rgba16 p) { put(p.r, 2); put(p.g, 2); put(p.b, 2); put(p.a, 2); }
+    void pixel(color::Rgba16 p) {
+        reserve_bytes(8);
+        for (const auto word : {p.r, p.g, p.b, p.a}) {
+            block[used++] = static_cast<std::uint8_t>(word);
+            block[used++] = static_cast<std::uint8_t>(word >> 8);
+        }
+    }
 };
 struct Reader {
     std::span<const std::uint8_t> data;
@@ -118,17 +141,15 @@ struct Stage {
         std::filesystem::remove(dir, ec);
     }
 };
-} // namespace
-
-std::vector<std::uint8_t> encode(const Document& doc, ColorCapacity capacity) {
+std::size_t packed_size(const Document& doc, ColorCapacity capacity) {
     if (doc.drawing()) throw std::logic_error("cannot checkpoint an in-progress stroke");
     const auto& model = doc.layers();
     const auto count = model.layer_count() - 1;
     if (!count || count > max_layers) throw std::length_error("SLCR layer limit");
     if (doc.target().revision == std::numeric_limits<std::uint64_t>::max())
         invalid("SLCR revision exhausted");
-    // Preflight both budgets and reserve the exact packed size. Dense pages
-    // must not temporarily hold two large vector allocations during growth.
+    // Preflight both budgets and obtain the exact wire size. The file sink
+    // does not allocate that size, and validation precedes opening staging.
     const auto limit = byte_limit(capacity);
     std::size_t packed = 42, tile_storage = 0, color_tiles = 0;
     const auto add_packed = [&](std::size_t amount) {
@@ -149,23 +170,26 @@ std::vector<std::uint8_t> encode(const Document& doc, ColorCapacity capacity) {
             add_packed(5 + static_cast<std::size_t>(w*h)*(color ? 8 : 2));
         });
     }
-    Writer out{{}, limit};
-    out.data.reserve(packed);
-    out.data.assign(magic.begin(), magic.end());
+    return packed;
+}
+
+void emit(const Document& doc, std::size_t packed, auto sink) {
+    const auto& model = doc.layers();
+    const auto count = model.layer_count() - 1;
+    Writer<decltype(sink)> out{std::move(sink), packed};
+    out.bytes(magic);
     out.put(model.width(), 2); out.put(model.height(), 2);
     out.put(doc.dpi(), 4); out.put(doc.target().revision, 8);
     out.put(model.selected_id(), 8); out.put(model.last_layer_id(), 8); out.put(count, 2);
     for (std::size_t i = 1; i <= count; ++i) {
         const auto info = model.layer_at(i);
         const auto name = model.name(info.id);
-        if (name.size() > max_name) throw std::length_error("SLCR name limit");
         const auto pixels = doc.layer_pixels(info.id);
         out.put(info.id, 8);
         out.put((info.visible ? visible : 0) | (doc.locked(info.id) ? locked : 0) |
                 (pixels.is_color() ? rgba : 0), 1);
         out.put(info.opacity, 2); out.put(name.size(), 2);
-        out.reserve_bytes(name.size());
-        out.data.insert(out.data.end(), name.begin(), name.end());
+        out.bytes({reinterpret_cast<const std::uint8_t*>(name.data()), name.size()});
         struct TileRef {
             int column, row;
             std::variant<const Canvas::Tile*, const LayerPixels::Tile*> pixels;
@@ -187,7 +211,17 @@ std::vector<std::uint8_t> encode(const Document& doc, ColorCapacity capacity) {
             }, tile);
         }
     }
-    return std::move(out.data);
+    if (out.remaining) throw std::logic_error("inconsistent SLCR wire length");
+    out.flush();
+}
+} // namespace
+
+std::vector<std::uint8_t> encode(const Document& doc, ColorCapacity capacity) {
+    const auto packed = packed_size(doc, capacity);
+    std::vector<std::uint8_t> bytes;
+    bytes.reserve(packed);
+    emit(doc, packed, [&](auto block) { bytes.insert(bytes.end(), block.begin(), block.end()); });
+    return bytes;
 }
 
 std::unique_ptr<Document> decode(std::span<const std::uint8_t> bytes, std::uint64_t fresh_id,
@@ -280,13 +314,15 @@ std::unique_ptr<Document> decode(std::span<const std::uint8_t> bytes, std::uint6
 
 void save(const Document& doc, const std::filesystem::path& path, ColorCapacity capacity) {
     validate_path(path);
-    const auto bytes = encode(doc, capacity);
+    const auto packed = packed_size(doc, capacity);
     Stage stage(path.parent_path());
     const auto pending = stage.dir / "pending";
     std::ofstream file;
     file.exceptions(std::ios::badbit | std::ios::failbit);
     file.open(pending, std::ios::binary | std::ios::trunc);
-    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    emit(doc, packed, [&](auto block) {
+        file.write(reinterpret_cast<const char*>(block.data()), static_cast<std::streamsize>(block.size()));
+    });
     file.close(); // check write/close before replacing the prior file
     std::filesystem::rename(pending, path);
 }

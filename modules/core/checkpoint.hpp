@@ -14,7 +14,8 @@ inline constexpr std::size_t max_bytes = 160u * 1024 * 1024;
                                                std::uint64_t fresh_id, HistoryLimits = {},
                                                ColorCapacity = ColorCapacity::Standard);
 
-// Atomic replacement with a same-directory staging file; no fsync promise.
+// Streams packed records in bounded blocks to a same-directory staging file.
+// Replacement happens only after successful write and close; no fsync promise.
 // No destination writes on serialization or staging failure. Only .slcr paths.
 void save(const Document&, const std::filesystem::path&,
           ColorCapacity = ColorCapacity::Standard);

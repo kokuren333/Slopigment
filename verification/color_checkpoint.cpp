@@ -103,6 +103,7 @@ static void produce(const fs::path& dir) {
 
     // Validation failure while a stroke is pending must not clobber saved bytes.
     const auto old = get(path);
+    CHECK(old == checkpoint::encode(doc));
     const auto before = doc.target();
     CHECK(doc.ink(before, {Event::Begin, 2, {76, 29, 32768, true}}, {}, paint).verdict
           == Verdict::Ready);
