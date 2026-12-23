@@ -15,10 +15,10 @@ namespace slopigment::studio::core {
 // this codec; only validated tile records are attached to the imported stack.
 class RasterBuilder {
 public:
-    RasterBuilder(RasterSnapshot& raster, LayerId id, bool rgba) : raster_(raster), id_(id) {
+    RasterBuilder(RasterSnapshot& raster, LayerId id, bool rgba, ColorCapacity capacity) : raster_(raster), id_(id) {
         if (rgba)
-            surface_ = std::make_shared<color::Surface>(raster.layers().width(),
-                                                        raster.layers().height());
+            surface_.reset(new color::Surface(raster.layers().width(), raster.layers().height(),
+                max_color_tiles(capacity), color::Surface::DocumentOnly::Extended));
     }
     void add(int x, int y, const Canvas::Tile& ink) { raster_.insert_tile(id_, x, y, ink); }
     void add(int x, int y, const LayerPixels::Tile& pixels) {
@@ -42,15 +42,21 @@ namespace checkpoint {
 namespace {
 constexpr std::array<std::uint8_t, 8> magic{'S','L','C','R',1,0,0,0};
 constexpr std::size_t max_layers = 1024, max_name = 4096;
-constexpr std::size_t max_tile_storage = 256u * 1024 * 1024;
+constexpr std::size_t byte_limit(ColorCapacity capacity) noexcept {
+    return capacity == ColorCapacity::A4Dense ? 288u * 1024 * 1024 : max_bytes;
+}
+constexpr std::size_t tile_limit(ColorCapacity capacity) noexcept {
+    return (capacity == ColorCapacity::A4Dense ? 288u : 256u) * 1024 * 1024;
+}
 constexpr int side = LayerPixels::side;
 constexpr std::uint8_t visible = 1, locked = 2, rgba = 4;
 
 [[noreturn]] void invalid(const char* message) { throw std::invalid_argument(message); }
 struct Writer {
     std::vector<std::uint8_t> data;
+    std::size_t limit;
     void reserve_bytes(std::size_t n) const {
-        if (n > max_bytes - data.size()) throw std::length_error("SLCR byte limit");
+        if (n > limit - data.size()) throw std::length_error("SLCR byte limit");
     }
     void put(std::uint64_t x, unsigned n) {
         reserve_bytes(n);
@@ -82,9 +88,9 @@ Shape extent(int width, int height, int column, int row) {
     return {std::min(side, width - column*side), std::min(side, height - row*side)};
 }
 
-void reserve_tile(std::size_t& storage, bool color) {
+void reserve_tile(std::size_t& storage, bool color, ColorCapacity capacity) {
     const auto added = color ? sizeof(LayerPixels::Tile) : sizeof(Canvas::Tile);
-    if (added > max_tile_storage - storage) throw std::length_error("SLCR tile storage limit");
+    if (added > tile_limit(capacity) - storage) throw std::length_error("SLCR tile storage limit");
     storage += added;
 }
 
@@ -114,19 +120,41 @@ struct Stage {
 };
 } // namespace
 
-std::vector<std::uint8_t> encode(const Document& doc) {
+std::vector<std::uint8_t> encode(const Document& doc, ColorCapacity capacity) {
     if (doc.drawing()) throw std::logic_error("cannot checkpoint an in-progress stroke");
-    Writer out;
-    out.data.assign(magic.begin(), magic.end());
     const auto& model = doc.layers();
     const auto count = model.layer_count() - 1;
     if (!count || count > max_layers) throw std::length_error("SLCR layer limit");
     if (doc.target().revision == std::numeric_limits<std::uint64_t>::max())
         invalid("SLCR revision exhausted");
+    // Preflight both budgets and reserve the exact packed size. Dense pages
+    // must not temporarily hold two large vector allocations during growth.
+    const auto limit = byte_limit(capacity);
+    std::size_t packed = 42, tile_storage = 0, color_tiles = 0;
+    const auto add_packed = [&](std::size_t amount) {
+        if (amount > limit - packed) throw std::length_error("SLCR byte limit");
+        packed += amount;
+    };
+    for (std::size_t i = 1; i <= count; ++i) {
+        const auto id = model.layer_at(i).id;
+        const auto name_size = model.name(id).size();
+        if (name_size > max_name) throw std::length_error("SLCR name limit");
+        add_packed(17 + name_size);
+        doc.layer_pixels(id).visit_storage([&](int column, int row, const auto& tile) {
+            constexpr bool color = std::is_same_v<std::remove_cvref_t<decltype(tile)>, LayerPixels::Tile>;
+            if (color && ++color_tiles > max_color_tiles(capacity))
+                throw std::length_error("SLCR color tile limit");
+            reserve_tile(tile_storage, color, capacity);
+            const auto [w, h] = extent(model.width(), model.height(), column, row);
+            add_packed(5 + static_cast<std::size_t>(w*h)*(color ? 8 : 2));
+        });
+    }
+    Writer out{{}, limit};
+    out.data.reserve(packed);
+    out.data.assign(magic.begin(), magic.end());
     out.put(model.width(), 2); out.put(model.height(), 2);
     out.put(doc.dpi(), 4); out.put(doc.target().revision, 8);
     out.put(model.selected_id(), 8); out.put(model.last_layer_id(), 8); out.put(count, 2);
-    std::size_t tile_storage = 0;
     for (std::size_t i = 1; i <= count; ++i) {
         const auto info = model.layer_at(i);
         const auto name = model.name(info.id);
@@ -144,8 +172,6 @@ std::vector<std::uint8_t> encode(const Document& doc) {
         };
         std::vector<TileRef> tiles;
         pixels.visit_storage([&](int column, int row, const auto& tile) {
-            reserve_tile(tile_storage,
-                         std::is_same_v<std::remove_cvref_t<decltype(tile)>, LayerPixels::Tile>);
             tiles.push_back({column, row, &tile});
         });
         // Canvas uses hash iteration internally. Serialize in stable row-major order.
@@ -165,8 +191,8 @@ std::vector<std::uint8_t> encode(const Document& doc) {
 }
 
 std::unique_ptr<Document> decode(std::span<const std::uint8_t> bytes, std::uint64_t fresh_id,
-                                 HistoryLimits limits) {
-    if (bytes.size() > max_bytes) throw std::length_error("SLCR byte limit");
+                                 HistoryLimits limits, ColorCapacity capacity) {
+    if (bytes.size() > byte_limit(capacity)) throw std::length_error("SLCR byte limit");
     Reader in{bytes};
     if (!std::ranges::equal(in.take(magic.size()), magic)) invalid("not SLCR v1");
     const int width = in.word(), height = in.word();
@@ -204,11 +230,11 @@ std::unique_ptr<Document> decode(std::span<const std::uint8_t> bytes, std::uint6
             const auto [w, h] = extent(width, height, column, row);
             if (!used.emplace(column, row).second) invalid("SLCR duplicate tile");
             if (kind == 0) {
-                reserve_tile(tile_storage, false);
+                reserve_tile(tile_storage, false, capacity);
                 in.take(static_cast<std::size_t>(w*h*2));
             } else if (kind == 1 && (flags & rgba)) {
-                reserve_tile(tile_storage, true);
-                if (++color_tiles > color::Surface::max_tiles) invalid("SLCR color tile limit");
+                reserve_tile(tile_storage, true, capacity);
+                if (++color_tiles > max_color_tiles(capacity)) invalid("SLCR color tile limit");
                 for (int p = 0; p < w*h; ++p) {
                     const auto r = in.word(), g = in.word(), b = in.word(), a = in.word();
                     if (r > a || g > a || b > a) invalid("SLCR non-premultiplied pixel");
@@ -226,7 +252,7 @@ std::unique_ptr<Document> decode(std::span<const std::uint8_t> bytes, std::uint6
         const auto id = metadata[i].info.id;
         const auto& rec = records[i];
         if (rec.flags & locked) raster.lock_layer(id);
-        RasterBuilder builder(raster, id, rec.flags & rgba);
+        RasterBuilder builder(raster, id, rec.flags & rgba, capacity);
         Reader tiles{rec.tiles};
         while (!tiles.data.empty()) {
             const int column = tiles.word(), row = tiles.word();
@@ -249,12 +275,12 @@ std::unique_ptr<Document> decode(std::span<const std::uint8_t> bytes, std::uint6
         }
         builder.finish();
     }
-    return std::make_unique<Document>(fresh_id, std::move(raster), limits);
+    return std::make_unique<Document>(fresh_id, std::move(raster), limits, capacity);
 }
 
-void save(const Document& doc, const std::filesystem::path& path) {
+void save(const Document& doc, const std::filesystem::path& path, ColorCapacity capacity) {
     validate_path(path);
-    const auto bytes = encode(doc);
+    const auto bytes = encode(doc, capacity);
     Stage stage(path.parent_path());
     const auto pending = stage.dir / "pending";
     std::ofstream file;
@@ -266,19 +292,19 @@ void save(const Document& doc, const std::filesystem::path& path) {
 }
 
 std::unique_ptr<Document> open(const std::filesystem::path& path, std::uint64_t fresh_id,
-                               HistoryLimits limits) {
+                               HistoryLimits limits, ColorCapacity capacity) {
     validate_path(path);
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) throw std::ios::failure("cannot open SLCR");
     const auto n = file.tellg();
     if (n < 0) throw std::ios::failure("cannot read SLCR length");
-    if (static_cast<std::uint64_t>(n) > max_bytes) throw std::length_error("SLCR byte limit");
+    if (static_cast<std::uint64_t>(n) > byte_limit(capacity)) throw std::length_error("SLCR byte limit");
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(n));
     file.seekg(0);
     if ((!bytes.empty() && !file.read(reinterpret_cast<char*>(bytes.data()), n)) ||
         file.peek() != std::char_traits<char>::eof() || file.bad())
         throw std::ios::failure("cannot read complete SLCR");
-    return decode(bytes, fresh_id, limits);
+    return decode(bytes, fresh_id, limits, capacity);
 }
 } // namespace checkpoint
 } // namespace slopigment::studio::core

@@ -172,11 +172,16 @@ Rgba16 mix_swatches(Rgba16 first, Rgba16 second, int second_parts, int total_par
 }
 
 Surface::Surface(int width, int height, std::size_t tile_limit)
+    : Surface(width, height, tile_limit, DocumentOnly::Extended) {
+    if (limit_ > max_tiles) throw std::invalid_argument("standalone tile limit outside 1..4096");
+}
+
+Surface::Surface(int width, int height, std::size_t tile_limit, DocumentOnly)
     : width_(width), height_(height), limit_(tile_limit) {
     if (width < 1 || width > max_side || height < 1 || height > max_side)
         throw std::invalid_argument("surface side outside 1..32768");
-    if (!limit_ || limit_ > max_tiles)
-        throw std::invalid_argument("tile limit outside 1..4096");
+    if (!limit_ || limit_ > max_document_tiles)
+        throw std::invalid_argument("document tile limit outside 1..9000");
 }
 
 bool Surface::inside(int x, int y) const noexcept {

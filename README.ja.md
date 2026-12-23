@@ -71,3 +71,35 @@ Studio の `.slpj` ではない。交換形式や将来バージョンとの互�
   ネットワーク共有、Windows 実機、GUI/CLI/MCP 接続は未検証。
 - `ctest -R color_checkpoint --output-on-failure` は別々のプロセスで、3 レイヤーの
   生成、再オープンとバイト一致の再保存、再編集と Undo/Redo、破損入力の拒否を検証する。
+
+#### A4 / 600 DPI、1面の密なカラー試験（明示 opt-in）
+
+通常の `Document` と `checkpoint::{save,open,encode,decode}` は従来の上限のまま。
+A4 などの密な面を試す場合のみ、それぞれに `ColorCapacity::A4Dense` を明示する。
+文書全体で RGBA 9,000 タイル、チェックポイントのワイヤとパディング込み
+ピクセル配列はそれぞれ 288 MiB まで。スタンドアロン `Surface`、1接触のマスク上限、
+Undo/Redo のサイズ・件数は別で、そのまま。ファイルだけでは上限は解除されない。
+形式は同じ実験用 SLCR v1。大判の多数の密なレイヤー向けではない。
+
+同じ 4961×7016 の面を実際の `Document::ink` で描画し、別プロセスで保存物を
+開いて検査。密な方は Flat ブラシの110ストローク、1 Undo / 12 MiB の予算。
+全 34,806,376 画素が期待した RGBA16 値、8,580 タイル、端のパディングはゼロ。
+そのまま再編集して Undo も確認した。
+
+Linux VM / GCC 14.2 Release、各1回（ファイルキャッシュ未制御、一般性能・Wasm
+・Windowsの値ではない）:
+
+| 描画量 | 有効画素 / タイル | SLCRファイル | 描画 / 保存 / 読込 | 描画+保存 / 読込時の最大 RSS |
+|---|---:|---:|---:|---:|
+| 疎 | 6,901 / 4 | 131,153 B | 1 / 1 / 1 ms | 9,344 / 9,472 KiB |
+| 1面密 | 34,806,376 / 8,580 | 278,493,969 B | 2,594 / 1,636 / 799 ms | 556,448 / 549,012 KiB |
+
+保存・読込のピークには面のデータと連続したファイル入出力バッファが重なる。
+デフォルトでは密なテストを登録しない（約 0.55 GiB RAM と 279 MB ローカル領域を使用）。
+疎なケースと通常上限のテストはデフォルトでも実行する。密なテストの再現手順:
+
+```sh
+cmake -S . -B build-a4 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DSLOPIGMENT_A4_DENSE_TESTS=ON
+cmake --build build-a4 --parallel
+ctest --test-dir build-a4 -C Release -R 'a4_' --output-on-failure
+```

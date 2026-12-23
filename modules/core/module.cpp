@@ -96,17 +96,25 @@ std::optional<RasterSnapshot> Document::snapshot(std::size_t tile_byte_limit) co
     return RasterSnapshot(*this);
 }
 
-Document::Document(std::uint64_t id, int width, int height, HistoryLimits limits)
-    : layers_(width, height), id_(id), limits_(limits) {
+Document::Document(std::uint64_t id, int width, int height, HistoryLimits limits, ColorCapacity capacity)
+    : layers_(width, height), id_(id), limits_(limits), capacity_(capacity) {
     if (!id_) throw std::invalid_argument("document ID must be nonzero");
 }
 
-Document::Document(std::uint64_t fresh_id, RasterSnapshot&& raster, HistoryLimits limits)
-    : layers_(std::move(raster.layers_)), id_(fresh_id), limits_(limits), dpi_(raster.dpi_),
+Document::Document(std::uint64_t fresh_id, RasterSnapshot&& raster, HistoryLimits limits,
+                   ColorCapacity capacity)
+    : layers_(std::move(raster.layers_)), id_(fresh_id), limits_(limits), capacity_(capacity),
+      dpi_(raster.dpi_),
       revision_(raster.source_.revision), locked_(std::move(raster.locked_)) {
     if (!id_ || id_ == raster.source_.document || layers_.layer_count() < 2 ||
         revision_ == std::numeric_limits<std::uint64_t>::max())
         throw std::invalid_argument("invalid initial document");
+    std::size_t remaining = max_color_tiles(capacity_);
+    for (const auto& layer : layers_.layers_) {
+        if (!layer.color) continue;
+        if (layer.color->tile_count() > remaining) throw std::length_error("document color tile limit");
+        remaining -= layer.color->tile_count();
+    }
 }
 
 Target Document::target() const noexcept {

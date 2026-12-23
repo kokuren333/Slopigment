@@ -9,13 +9,16 @@ namespace slopigment::studio::core::checkpoint {
 // Call on the single writer; saving a live stroke throws std::logic_error.
 // Invalid input throws std::invalid_argument; oversized input throws length_error.
 inline constexpr std::size_t max_bytes = 160u * 1024 * 1024;
-[[nodiscard]] std::vector<std::uint8_t> encode(const Document&);
+[[nodiscard]] std::vector<std::uint8_t> encode(const Document&, ColorCapacity = ColorCapacity::Standard);
 [[nodiscard]] std::unique_ptr<Document> decode(std::span<const std::uint8_t>,
-                                               std::uint64_t fresh_id, HistoryLimits = {});
+                                               std::uint64_t fresh_id, HistoryLimits = {},
+                                               ColorCapacity = ColorCapacity::Standard);
 
 // Atomic replacement with a same-directory staging file; no fsync promise.
 // No destination writes on serialization or staging failure. Only .slcr paths.
-void save(const Document&, const std::filesystem::path&);
+void save(const Document&, const std::filesystem::path&,
+          ColorCapacity = ColorCapacity::Standard);
 [[nodiscard]] std::unique_ptr<Document> open(const std::filesystem::path&,
-                                             std::uint64_t fresh_id, HistoryLimits = {});
+                                             std::uint64_t fresh_id, HistoryLimits = {},
+                                               ColorCapacity = ColorCapacity::Standard);
 }

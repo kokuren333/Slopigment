@@ -148,10 +148,12 @@ public:
     std::size_t backups{};
 
     ColorStroke(int width, int height, const std::shared_ptr<Surface>& existing, std::size_t free,
-                Brush brush, BrushPaint paint)
+                Brush brush, BrushPaint paint, ColorCapacity capacity)
         : work_(std::make_unique<Working>(width, height, brush, paint)),
           tile_limit_(free + (existing ? existing->tile_count() : 0)),
-          promoted(!existing), surface(existing ? existing : std::make_shared<Surface>(width, height)) {}
+          promoted(!existing),
+          surface(existing ? existing : std::shared_ptr<Surface>(new Surface(
+              width, height, max_color_tiles(capacity), Surface::DocumentOnly::Extended))) {}
 
     static constexpr std::size_t overhead() {
         return sizeof(ColorStroke) + sizeof(Working) + sizeof(Surface) + 4 * sizeof(void*);
@@ -238,7 +240,7 @@ public:
 };
 
 std::size_t Document::free_color_tiles() const noexcept {
-    auto free = color::Surface::max_tiles;
+    auto free = max_color_tiles(capacity_);
     for (const auto& layer : layers_.layers_)
         if (layer.color) free -= layer.color->tile_count();
     return free;
@@ -262,7 +264,7 @@ Result Document::color_ink(InkEvent event, Brush brush, BrushPaint paint) {
         const auto id = layers_.selected_id();
         const auto& layer = layers_.layers_[layers_.ink_index(id)];
         auto stroke = std::make_shared<ColorStroke>(layers_.width(), layers_.height(), layer.color,
-                                                    free_color_tiles(), brush, paint);
+                                                    free_color_tiles(), brush, paint, capacity_);
         edits_.emplace_back(id, base, std::move(stroke));
         contact_ = Contact{event.pointer, layer.ink.get(), limits_.max_bytes - base};
     }
