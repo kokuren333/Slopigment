@@ -11,7 +11,7 @@
 #include <utility>
 #include <variant>
 
-namespace slopigment::studio::core { class ColorStroke; class LayerPixels; class RasterBuilder; }
+namespace slopigment::studio::core { class ColorStroke; class LayerPixels; class RasterBuilder; class SelectionEdit; }
 
 namespace slopigment::studio::color {
 
@@ -74,6 +74,7 @@ private:
     friend class core::ColorStroke;
     friend class core::LayerPixels;
     friend class core::RasterBuilder;
+    friend class core::SelectionEdit;
     enum class DocumentOnly { Extended };
     static constexpr std::size_t max_document_tiles = 9000;
     Surface(int width, int height, std::size_t tile_limit, DocumentOnly);

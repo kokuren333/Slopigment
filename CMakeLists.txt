@@ -8,8 +8,9 @@ endif()
 
 add_library(slopigment_seed STATIC
     canvas.cpp stroke.cpp layer_model.cpp pigment.cpp
-    modules/brush/module.cpp modules/color/module.cpp modules/core/module.cpp modules/core/dry_color.cpp modules/core/checkpoint.cpp
-    modules/input/module.cpp modules/rendering/module.cpp)
+    modules/brush/module.cpp modules/color/module.cpp modules/core/module.cpp modules/core/dry_color.cpp modules/core/checkpoint.cpp modules/core/selection.cpp
+    modules/input/module.cpp modules/rendering/module.cpp
+    modules/animation/module.cpp modules/animation/checkpoint.cpp modules/animation/render.cpp)
 target_compile_features(slopigment_seed PUBLIC cxx_std_20)
 target_include_directories(slopigment_seed PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
@@ -32,6 +33,11 @@ if(BUILD_TESTING)
     seed_test(rendering modules/rendering/test.cpp)
     seed_test(document_smoke verification/document_smoke.cpp)
     seed_test(dry_color_document verification/dry_color_document.cpp)
+    seed_test(wet_color_document verification/wet_color_document.cpp)
+    seed_test(selection_document verification/selection_document.cpp)
+    seed_test(animation verification/animation.cpp)
+    seed_test(animation_checkpoint verification/animation_checkpoint.cpp)
+    seed_test(animation_render verification/animation_render.cpp)
     add_executable(seed_test_color_checkpoint verification/color_checkpoint.cpp)
     target_link_libraries(seed_test_color_checkpoint PRIVATE slopigment_seed)
     foreach(mode produce reopen malformed)
@@ -56,4 +62,29 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(color_checkpoint_reopen color_checkpoint_malformed
                          PROPERTIES FIXTURES_REQUIRED checkpoint_written)
+endif()
+
+# Headless v2 product entry point; no GUI or network.
+add_executable(slopigment2_cli cli/main.cpp)
+target_link_libraries(slopigment2_cli PRIVATE slopigment_seed)
+set_target_properties(slopigment2_cli PROPERTIES OUTPUT_NAME slopigment2)
+if(MINGW)
+  target_link_options(slopigment2_cli PRIVATE -municode)
+endif()
+if(BUILD_TESTING)
+  foreach(mode roundtrip invalid)
+    add_test(NAME cli_${mode} COMMAND "${CMAKE_COMMAND}" "-DCLI=$<TARGET_FILE:slopigment2_cli>" "-DROOT=${CMAKE_CURRENT_BINARY_DIR}/cli-${mode}" "-DMODE=${mode}" -P "${CMAKE_CURRENT_SOURCE_DIR}/verification/cli_test.cmake")
+  endforeach()
+endif()
+
+if(BUILD_TESTING)
+  add_test(NAME cli_features COMMAND "${CMAKE_COMMAND}" "-DCLI=$<TARGET_FILE:slopigment2_cli>" "-DROOT=${CMAKE_CURRENT_BINARY_DIR}/cli-features" -P "${CMAKE_CURRENT_SOURCE_DIR}/verification/cli_features_test.cmake")
+endif()
+
+if(BUILD_TESTING)
+  add_test(NAME cli_timeline COMMAND "${CMAKE_COMMAND}" "-DCLI=$<TARGET_FILE:slopigment2_cli>" "-DROOT=${CMAKE_CURRENT_BINARY_DIR}/cli-timeline" -P "${CMAKE_CURRENT_SOURCE_DIR}/verification/cli_timeline_test.cmake")
+endif()
+
+if(BUILD_TESTING)
+  add_test(NAME cli_frame COMMAND "${CMAKE_COMMAND}" "-DCLI=$<TARGET_FILE:slopigment2_cli>" "-DROOT=${CMAKE_CURRENT_BINARY_DIR}/cli-frame" -P "${CMAKE_CURRENT_SOURCE_DIR}/verification/cli_frame_test.cmake")
 endif()

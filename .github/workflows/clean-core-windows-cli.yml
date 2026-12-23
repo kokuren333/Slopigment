@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Slopigment2 Windows CLI
+
+on:
+  pull_request:
+    branches: ['v2/clean-core']
+  push:
+    branches: ['v2/clean-core', 'dot/clean-core-windows-cli-ci']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clean-core-windows-cli-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure dependency-free x64 Release
+        run: |
+          cmake -S . -B build-windows -A x64 -DBUILD_TESTING=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
+      - name: Build the real CLI and core tests
+        run: |
+          cmake --build build-windows --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Test the executable through CTest
+        run: |
+          ctest --test-dir build-windows -C Release --output-on-failure --no-tests=error
+          if ($LASTEXITCODE -ne 0) { throw 'CTest failed' }
+          # Explicit non-empty CLI subset prevents publishing a core-only build.
+          ctest --test-dir build-windows -C Release -R '^cli_' --output-on-failure --no-tests=error
+          if ($LASTEXITCODE -ne 0) { throw 'CLI CTest failed or missing' }
+      - name: Verify the distributable executable
+        run: |
+          $exe = 'build-windows/Release/slopigment2.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Missing CLI binary' }
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'Version probe failed' }
+          & $exe --help
+          if ($LASTEXITCODE -ne 0) { throw 'Help probe failed' }
+      - name: Package Windows x64 CLI
+        run: |
+          $stage = 'dist/slopigment2-windows-x64'
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item 'build-windows/Release/slopigment2.exe' $stage
+          Copy-Item 'LICENSE', 'README.ja.md' $stage
+          Copy-Item 'cli/README.ja.md' "$stage/CLI.ja.md"
+          if (Test-Path 'docs') { Copy-Item 'docs' $stage -Recurse }
+          $revision = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot identify tested source revision' }
+          @("revision=$revision", 'configuration=Release', 'architecture=x64', 'compiler=MSVC', 'runtime=MultiThreaded') | Set-Content "$stage/BUILD.txt" -Encoding ascii
+          $hash = (Get-FileHash -LiteralPath "$stage/slopigment2.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  slopigment2.exe" | Set-Content "$stage/SHA256SUMS.txt" -Encoding ascii
+          Compress-Archive -Path "$stage/*" -DestinationPath 'dist/slopigment2-windows-x64.zip' -Force
+          $zipHash = (Get-FileHash -LiteralPath 'dist/slopigment2-windows-x64.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$zipHash  slopigment2-windows-x64.zip" | Set-Content 'dist/slopigment2-windows-x64.zip.sha256' -Encoding ascii
+      - name: Upload tested Windows CLI
+        uses: actions/upload-artifact@v4
+        with:
+          name: slopigment2-windows-x64
+          path: |
+            dist/slopigment2-windows-x64.zip
+            dist/slopigment2-windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
