@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "modules/core/module.hpp"
 #include "test_support.hpp"
+#include <array>
 #include <iostream>
 #include <vector>
 
@@ -87,7 +88,131 @@ static void pencil_on_color_layer() {
     CHECK(pixel(doc, reference, 85, 20) == black);
 }
 
+static void nonround_color() {
+    constexpr int w = 132, h = 68;
+    constexpr std::array points{Sample{55, 22, 22000, true}, Sample{71, 30, 63317, true},
+        Sample{81, 39, 0, true}, Sample{102, 44, 48703, true}, Sample{113, 48, 34000, true}};
+    for (auto shape : {TipShape::Ink, TipShape::Flat, TipShape::Soft}) {
+        for (auto deposition : {Deposition::Uniform, Deposition::Buildup}) {
+            core::Document doc(1, w, h);
+            const auto reference = doc.target().layer;
+            dot(doc, 24, 20);
+            CHECK(doc.create_layer(doc.target()) == Verdict::Ready);
+            const auto layer = doc.target().layer;
+            dot(doc, 126, 20); // Unaffected fallback ink in an edited tile.
+            const auto capture = [&]() {
+                std::vector<color::Rgba16> image;
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x)
+                        image.push_back(pixel(doc, layer, x, y));
+                return image;
+            };
+            const auto doc_before = capture();
+            const auto revision_before = doc.target();
+            const auto depth_before = doc.undo_depth();
+            const Brush brush{6, 1, false, shape, 47, deposition};
+            core::BrushPaint paint;
+            paint.foreground = {19325, 9921, 22807, 32771};
+            paint.deposit = 40219;
+            paint.width = {true, true, 87};
+            Canvas mask(w, h), round(w, h);
+            Stroke coverage(mask, brush, paint.width, paint.deposit);
+            auto round_brush = brush;
+            round_brush.shape = TipShape::Round;
+            Stroke circle(round, round_brush, paint.width, paint.deposit);
+
+            const auto path = [&](bool cancel) {
+                const auto target = doc.target();
+                for (std::size_t i = 0; i < points.size(); ++i) {
+                    const auto r = doc.ink(target, {i ? Event::Move : Event::Begin, 13, points[i]},
+                                           brush, paint);
+                    CHECK(r.verdict == Verdict::Ready && !r.committed);
+                }
+                return doc.ink(target, {cancel ? Event::Cancel : Event::End, 13, {}});
+            };
+
+            CHECK(path(true).verdict == Verdict::Ready);
+            CHECK(capture() == doc_before && !doc.layer_pixels(layer).is_color());
+            CHECK(doc.target() == revision_before && doc.undo_depth() == depth_before);
+            CHECK(path(false).committed && doc.layer_pixels(layer).is_color());
+            for (auto s : points) {
+                coverage.append(s);
+                circle.append(s);
+            }
+
+            constexpr std::uint64_t denominator = 65535ULL * 65535ULL;
+            const auto committed = capture();
+            bool different_from_round = false;
+            std::size_t modified = 0;
+            for (int y = 0; y < h; ++y) {
+                for (int x = 0; x < w; ++x) {
+                    const auto a = mask.alpha(x, y);
+                    different_from_round |= a != round.alpha(x, y);
+                    const auto component = [&](auto c) {
+                        const auto amount = brush.builds_up() ? 65535 : paint.deposit;
+                        return std::uint16_t((std::uint64_t(c) * amount * a + denominator / 2)
+                                             / denominator);
+                    };
+                    const auto i = std::size_t(y) * w + x;
+                    const auto p = paint.foreground;
+                    const color::Rgba16 src{component(p.r), component(p.g),
+                                            component(p.b), component(p.a)};
+                    const auto actual = committed[i];
+                    CHECK(actual == color::source_over(src, doc_before[i]));
+                    CHECK(actual.r <= actual.a && actual.g <= actual.a && actual.b <= actual.a);
+                    modified += actual != doc_before[i];
+                }
+            }
+            CHECK(different_from_round && modified > 20);
+            CHECK(pixel(doc, layer, 92, 42) == color::Rgba16{}); // Gap never bridged.
+            CHECK(pixel(doc, reference, 24, 20) == color::Rgba16{0, 0, 0, 65535});
+            CHECK(doc.undo(doc.target()).committed && capture() == doc_before);
+            CHECK(doc.redo(doc.target()).committed && capture() == committed);
+        }
+    }
+}
+
+static void unsupported_paint_leaves_no_contact() {
+    core::Document doc(1, 96, 64);
+    constexpr Brush ink{3, 1, false, TipShape::Ink};
+    constexpr Brush eraser{3, 1, true, TipShape::Round};
+    const auto target = doc.target();
+    const auto begin = InkEvent{Event::Begin, 1, {28, 20, 65535, true}};
+    const auto refuse = [&](Brush brush, core::BrushPaint paint) {
+        CHECK(doc.ink(target, begin, brush, paint).verdict == Verdict::Invalid);
+        CHECK(!doc.drawing() && doc.target() == target && doc.undo_depth() == 0);
+        CHECK(pixel(doc, target.layer, 28, 20) == color::Rgba16{});
+    };
+    core::BrushPaint paint;
+    paint.wet = true;
+    refuse(ink, paint);
+    refuse(eraser, paint);
+    paint.wet = false;
+    paint.pickup = 100;
+    refuse(ink, paint);
+    refuse(eraser, paint);
+    paint.pickup = 0;
+    paint.foreground = {32772, 0, 0, 32771};
+    refuse(ink, paint);
+    paint.foreground = {32771, 0, 0, 32771};
+    auto invalid = ink;
+    invalid.shape = static_cast<TipShape>(99);
+    refuse(invalid, paint);
+    dot(doc, 28, 20, ink, paint);
+    const auto color_target = doc.target();
+    const auto center = pixel(doc, target.layer, 28, 20);
+    CHECK(center.a > 0);
+    for (auto invalid_eraser : {Brush{3, 1, true, TipShape::Flat},
+                                Brush{3, 1, true, TipShape::Round, 23}}) {
+        CHECK(doc.ink(color_target, begin, invalid_eraser).verdict == Verdict::Invalid);
+        CHECK(!doc.drawing() && doc.target() == color_target && doc.undo_depth() == 1);
+        CHECK(pixel(doc, target.layer, 28, 20) == center);
+    }
+}
+
 int main() {
+    nonround_color();
+    unsupported_paint_leaves_no_contact();
     pencil_on_color_layer();
     core::Document doc(1, 96, 64);
     core::BrushPaint red;
@@ -138,5 +263,5 @@ int main() {
           == Verdict::Invalid);
     CHECK(!doc.drawing() && doc.target() == target && doc.undo_depth() == depth);
     CHECK(pixel(doc, reference, 20, 20) == black);
-    std::cout << "PASS: dry Round pencil + color/eraser, gray fallback, empty RGBA override, Undo/Redo, Cancel\n";
+    std::cout << "PASS: dry Round/Ink/Flat/Soft RGBA16, dry mask/flow, flat eraser exclusion, Undo/Redo, Cancel\n";
 }

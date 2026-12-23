@@ -32,6 +32,12 @@ struct HistoryLimits {
     std::size_t max_bytes{128u * 1024 * 1024};
 };
 
+// Opt-in storage profile; does not expand per-contact masks or Undo budgets.
+enum class ColorCapacity { Standard, A4Dense };
+inline constexpr std::size_t max_color_tiles(ColorCapacity capacity) noexcept {
+    return capacity == ColorCapacity::A4Dense ? 9000 : color::Surface::max_tiles;
+}
+
 enum class LayerPosition { Top, AbovePaper };
 
 // Detached rasters for file adapters. Input metadata and tiles are
@@ -98,8 +104,10 @@ private:
 // document ID. Read-only views include the in-progress ink.
 class Document {
 public:
-    Document(std::uint64_t id, int width, int height, HistoryLimits limits = {});
-    Document(std::uint64_t fresh_id, RasterSnapshot&&, HistoryLimits limits = {});
+    Document(std::uint64_t id, int width, int height, HistoryLimits limits = {},
+             ColorCapacity capacity = ColorCapacity::Standard);
+    Document(std::uint64_t fresh_id, RasterSnapshot&&, HistoryLimits limits = {},
+             ColorCapacity capacity = ColorCapacity::Standard);
     Document(const Document&) = delete;
     Document& operator=(const Document&) = delete;
 
@@ -110,6 +118,7 @@ public:
     // layers (including hidden ones), length_error over budget.
     [[nodiscard]] std::optional<RasterSnapshot> snapshot(
         std::size_t tile_byte_limit = 256u * 1024 * 1024) const;
+    [[nodiscard]] ColorCapacity color_capacity() const noexcept { return capacity_; }
     [[nodiscard]] Target target() const noexcept;
     [[nodiscard]] bool drawing() const noexcept { return contact_.has_value(); }
     [[nodiscard]] bool locked(LayerId layer) const { return locked_.contains(layer); }
@@ -197,6 +206,7 @@ private:
     LayerModel layers_; // Outlives all strokes referencing its canvases.
     const std::uint64_t id_;
     const HistoryLimits limits_;
+    const ColorCapacity capacity_;
     std::uint32_t dpi_{};
     std::uint64_t revision_{};
     std::unordered_set<LayerId> locked_;

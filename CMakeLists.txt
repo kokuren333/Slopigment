@@ -8,12 +8,13 @@ endif()
 
 add_library(slopigment_seed STATIC
     canvas.cpp stroke.cpp layer_model.cpp pigment.cpp
-    modules/brush/module.cpp modules/color/module.cpp modules/core/module.cpp modules/core/dry_color.cpp
+    modules/brush/module.cpp modules/color/module.cpp modules/core/module.cpp modules/core/dry_color.cpp modules/core/checkpoint.cpp
     modules/input/module.cpp modules/rendering/module.cpp)
 target_compile_features(slopigment_seed PUBLIC cxx_std_20)
 target_include_directories(slopigment_seed PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
 include(CTest)
+option(SLOPIGMENT_A4_DENSE_TESTS "Run the approximately 0.5 GiB A4 dense tests" OFF)
 if(BUILD_TESTING)
     function(seed_test name source)
         add_executable(seed_test_${name} "${source}")
@@ -31,4 +32,28 @@ if(BUILD_TESTING)
     seed_test(rendering modules/rendering/test.cpp)
     seed_test(document_smoke verification/document_smoke.cpp)
     seed_test(dry_color_document verification/dry_color_document.cpp)
+    add_executable(seed_test_color_checkpoint verification/color_checkpoint.cpp)
+    target_link_libraries(seed_test_color_checkpoint PRIVATE slopigment_seed)
+    foreach(mode produce reopen malformed)
+        add_test(NAME color_checkpoint_${mode} COMMAND seed_test_color_checkpoint
+                 ${mode} "${CMAKE_CURRENT_BINARY_DIR}/checkpoint-roundtrip")
+    endforeach()
+    set_tests_properties(color_checkpoint_produce PROPERTIES FIXTURES_SETUP checkpoint_written)
+    add_executable(seed_test_a4_checkpoint verification/a4_checkpoint.cpp)
+    target_link_libraries(seed_test_a4_checkpoint PRIVATE slopigment_seed)
+    add_test(NAME a4_standard_budget COMMAND seed_test_a4_checkpoint default-limit dense unused.slcr)
+    set(a4_fills sparse)
+    if(SLOPIGMENT_A4_DENSE_TESTS)
+        list(APPEND a4_fills dense)
+    endif()
+    foreach(fill IN LISTS a4_fills)
+        foreach(mode save open)
+            add_test(NAME a4_${fill}_${mode} COMMAND seed_test_a4_checkpoint ${mode} ${fill}
+                     "${CMAKE_CURRENT_BINARY_DIR}/a4-${fill}.slcr")
+        endforeach()
+        set_tests_properties(a4_${fill}_save PROPERTIES FIXTURES_SETUP a4_${fill}_written RUN_SERIAL TRUE)
+        set_tests_properties(a4_${fill}_open PROPERTIES FIXTURES_REQUIRED a4_${fill}_written RUN_SERIAL TRUE)
+    endforeach()
+    set_tests_properties(color_checkpoint_reopen color_checkpoint_malformed
+                         PROPERTIES FIXTURES_REQUIRED checkpoint_written)
 endif()

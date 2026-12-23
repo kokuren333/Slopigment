@@ -74,6 +74,9 @@ private:
     friend class core::ColorStroke;
     friend class core::LayerPixels;
     friend class core::RasterBuilder;
+    enum class DocumentOnly { Extended };
+    static constexpr std::size_t max_document_tiles = 9000;
+    Surface(int width, int height, std::size_t tile_limit, DocumentOnly);
     struct Tile {
         std::array<Rgba16, tile_side * tile_side> pixels{};
         std::size_t nonempty{};
