@@ -45,7 +45,7 @@ std::vector<std::uint8_t> bmp(bool top_down,bool rgb32) {
     b[bottom]=255;b[bottom+step]=b[bottom+step+1]=b[bottom+step+2]=255;
     return b;
 }
-int main(){
+int main() try {
     Temp tmp;
     Document doc(7,140,40);
     auto target=doc.target();
@@ -104,4 +104,4 @@ int main(){
     const auto failure=reference_image::import_image(tight,path,63,10);
     CHECK(!failure.committed && failure.history_limit_exceeded && checkpoint::encode(tight)==unchanged);
     std::cout<<"PASS protected reference layers BMP24/32 both row orders, PNG alpha, JPEG, Unicode path, persistence, malformed and budget failures\n";
-}
+} catch(const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
