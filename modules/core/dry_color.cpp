@@ -2,7 +2,7 @@
 #include "modules/core/module.hpp"
 #include <algorithm>
 
-// Dry Round subset of upstream d83e7f5 product/generation/chroma/paint.cpp.
+// Dry color subset of upstream d83e7f5 product/generation/chroma/paint.cpp.
 // The old generation API, wet pickup, and all UI/CLI wiring are excluded.
 #include <cstdlib>
 #include <map>
@@ -256,7 +256,7 @@ Result Document::color_ink(InkEvent event, Brush brush, BrushPaint paint) {
     if (event.event == Event::Begin) {
         // Drawing reuses Stroke's document-space grain in the coverage mask.
         // The existing solid eraser contract is unchanged.
-        if (brush.shape != TipShape::Round || (brush.eraser && brush.grain) || paint.wet || paint.pickup)
+        if (brush.eraser && (brush.shape != TipShape::Round || brush.grain))
             return {Verdict::Invalid};
         if (!limits_.max_edits || base > limits_.max_bytes) return {Verdict::Invalid, {}, false, true};
         const auto id = layers_.selected_id();

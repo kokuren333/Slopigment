@@ -285,12 +285,12 @@ Result Document::ink(Target expected, InkEvent event, Brush brush, BrushPaint pa
             return {Verdict::Invalid};
         const auto p = paint.foreground;
         const bool buildup = brush.builds_up();
-        if (p.r > p.a || p.g > p.a || p.b > p.a || (buildup && paint.wet)) return {Verdict::Invalid};
+        if (p.r > p.a || p.g > p.a || p.b > p.a || paint.wet || paint.pickup) return {Verdict::Invalid};
         // Buildup interprets deposit as dab flow, so solid black does not
         // need a color-layer promotion simply to paint at low flow.
         use_color = (layers_.has_color() && layer_pixels(expected.layer).is_color()) ||
             (!brush.eraser && (p != color::Rgba16{0, 0, 0, 65535} ||
-                              (!buildup && paint.deposit != 65535) || paint.wet));
+                              (!buildup && paint.deposit != 65535)));
     } else {
         const auto status = check_proposal(target(), expected, false);
         if (status != Verdict::Ready) return {status};
