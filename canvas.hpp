@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 namespace slopigment {
+namespace studio::core { class SelectionEdit; }
 struct Sample {
     int x{}, y{};
     std::uint16_t pressure{}; // normalized to 0..65535
@@ -33,6 +34,7 @@ public:
 
 private:
     friend class Stroke;
+    friend class studio::core::SelectionEdit;
     friend class LayerModel;
     void insert_tile(int column, int row, const Tile& pixels);
     int width_, height_;

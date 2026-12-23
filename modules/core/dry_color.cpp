@@ -3,7 +3,7 @@
 #include <algorithm>
 
 // Dry color subset of upstream d83e7f5 product/generation/chroma/paint.cpp.
-// The old generation API, wet pickup, and all UI/CLI wiring are excluded.
+// Selected wet hue pickup is from that source; UI/CLI wiring is excluded.
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -23,6 +23,17 @@ Rgba16 deposit(Rgba16 paint, std::uint16_t amount, std::uint16_t coverage) {
         return static_cast<std::uint16_t>((component * weight + full * full / 2) / (full * full));
     };
     return {scale(paint.r), scale(paint.g), scale(paint.b), scale(paint.a)};
+}
+
+// Pick up only the selected layer's original pigment. Transparent pixels
+// carry the previous load without sampling paper. Preserve foreground alpha.
+Rgba16 pickup(Rgba16 load, Rgba16 base, std::uint16_t rate, std::uint16_t pressure) {
+    if (!base.a) return load;
+    const auto channel = [=](std::uint16_t c) {
+        return static_cast<std::uint16_t>((std::uint32_t{c} * load.a + base.a / 2u) / base.a);
+    };
+    return color::mix_swatches(load, {channel(base.r), channel(base.g), channel(base.b), load.a},
+                               deposit(base, rate, pressure).a);
 }
 
 std::size_t offset(int x, int y) {
@@ -45,15 +56,20 @@ class ColorStroke {
     struct Working {
         Brush brush;
         BrushPaint paint;
+        Rgba16 load;
+        Rgba16 before_tap{};
+        std::uint16_t peak_pressure{};
         Sample previous{};
         Canvas mask;
         Stroke path;
+        std::map<Key, Canvas::Tile> seen; // only wet strokes track applied coverage
 
         Working(int w, int h, Brush tip, BrushPaint value)
-            : brush(tip), paint(value), mask(w, h),
+            : brush(tip), paint(value), load(value.foreground), mask(w, h),
               // Erasing needs a solid, positive mask; tint and shape are
               // applied only to painting, never to the eraser.
               path(mask, tip.eraser ? Brush{tip.radius, tip.spacing} : tip, value.width, value.deposit) {}
+        bool wet() const noexcept { return paint.wet; }
     };
     // Includes room for both maps and a possible coverage backup after a gap.
     static constexpr auto change_cost = sizeof(Tile) + sizeof(Change) + 320;
@@ -111,17 +127,19 @@ class ColorStroke {
         auto* change = prior == changes_.end() ? nullptr : &prior->second;
         const auto* before = original(key);
         auto* live = change ? tiles.find(key)->second.get() : nullptr;
+        auto* seen = w.wet() ? &w.seen[key] : nullptr;
         Bounds changed;
         for (int y = box.top; y < box.bottom; ++y) {
             for (int x = box.left; x < box.right; ++x) {
                 const auto i = offset(x, y);
                 const auto coverage = mask[i];
                 if (!coverage) continue;
+                if (seen && std::exchange((*seen)[i], coverage) == coverage) continue;
                 const auto base = read(before, ink, x, y);
                 const auto current = live ? live->pixels[i] : base;
                 const auto next = w.brush.eraser ? color::mix_swatches(base, {}, coverage)
                     // For buildup the mask already includes flow per dab.
-                    : color::source_over(deposit(w.paint.foreground, w.brush.builds_up() ? 65535 : w.paint.deposit,
+                    : color::source_over(deposit(w.load, w.brush.builds_up() ? 65535 : w.paint.deposit,
                                                  coverage), base);
                 if (current == next) continue;
                 if (!change) {
@@ -172,6 +190,9 @@ public:
             sample.x >= surface->width() || sample.y >= surface->height()) {
             w.path.finish();
             w.previous = {};
+            w.load = w.paint.foreground;
+            w.before_tap = {};
+            w.peak_pressure = 0;
             return {Verdict::Ready};
         }
         if (!w.brush.eraser && (!w.paint.deposit || !w.paint.foreground.a)) return {Verdict::Ready};
@@ -189,11 +210,30 @@ public:
         if (area > color::DabPainter::max_area) return {Verdict::Invalid};
         const auto count = w.mask.tile_count();
         const auto bound = count + allowance(from, radius, count);
-        const auto per_mask = mask_cost;
+        const auto per_mask = mask_cost + (w.wet() ? Canvas::tile_bytes() + 160 : 0);
         if (bound > Surface::max_tiles || bound > (budget - bytes()) / per_mask)
             return {Verdict::Invalid, {}, false, true};
         peak = std::max(peak, bytes() + bound * per_mask);
 
+        if (w.wet()) {
+            // Sample-driven pickup: each supplied center samples original ink,
+            // then uses this carried hue for newly covered pixels in this
+            // segment. The host must supply sufficiently dense samples.
+            if (!w.previous.contact || from.x != sample.x || from.y != sample.y) {
+                w.before_tap = w.load;
+                w.peak_pressure = 0;
+            }
+            // Repeated or lower pressure at the same center cannot stir the
+            // load again. Higher pressure refines the original pickup.
+            const auto opacity = w.paint.width.enabled ?
+                w.paint.width.opacity(sample.pressure, w.brush.shape) : sample.pressure;
+            if (opacity > w.peak_pressure) {
+                const auto* tile = original({sample.x - sample.x % side, sample.y - sample.y % side});
+                w.load = pickup(w.before_tap, read(tile, ink, sample.x, sample.y),
+                                w.paint.pickup, opacity);
+                w.peak_pressure = opacity;
+            }
+        }
         const auto dirty = w.path.append(sample);
         w.previous = sample;
         if (w.mask.tile_count() > bound) return {Verdict::Invalid, {}, false, true};
@@ -206,6 +246,9 @@ public:
             const Bounds box{std::max(dirty.left, key.first), std::max(dirty.top, key.second),
                              std::min(dirty.right, key.first + side), std::min(dirty.bottom, key.second + side)};
             if (box.empty()) return;
+            // If a later tile fails, Cancel must invalidate all provisional
+            // regions, including pixels changed by this packet.
+            if (w.wet()) damage.include(box);
             const auto part = apply_tile(key, mask, box, ink, capacity);
             if (part.verdict != Verdict::Ready) result = part;
             else result.damage.include(part.damage);

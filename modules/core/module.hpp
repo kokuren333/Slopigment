@@ -16,6 +16,7 @@
 namespace slopigment::studio::core {
 
 class ColorStroke;
+class SelectionEdit;
 
 struct Result {
     Verdict verdict;
@@ -39,6 +40,20 @@ inline constexpr std::size_t max_color_tiles(ColorCapacity capacity) noexcept {
 }
 
 enum class LayerPosition { Top, AbovePaper };
+
+// Explicit, revision-bound selection. Bounds are half-open document pixels.
+// Empty coverage means the entire rectangle; otherwise exactly width*height
+// linear 16-bit coverage values in row-major order. The mask is not persisted.
+enum class SelectionAction { Move, Copy, Erase };
+enum class SelectionTransform { Identity, FlipHorizontal, FlipVertical, Rotate90CW, Rotate180, Rotate270CW };
+struct SelectionRequest {
+    Target target;
+    Bounds region;
+    std::span<const std::uint16_t> coverage{};
+    SelectionAction action{SelectionAction::Move};
+    SelectionTransform transform{SelectionTransform::Identity};
+    int dx{}, dy{}; // Translation of transformed rectangle's top-left.
+};
 
 // Detached rasters for file adapters. Input metadata and tiles are
 // copied. No mutable canvas or active Stroke can follow the data into a writer.
@@ -154,6 +169,10 @@ public:
 
     // History covers strokes and accepted layers in commit order. Recreating
     // a removed layer gives it a fresh ID. Reacquire canvas views after Undo.
+    // Atomic masked edit. Move cuts before compositing from immutable original
+    // pixels, so overlapping selections cannot smear. Destination clips at
+    // canvas edges; unselected layers remain untouched. One edit, one Undo.
+    [[nodiscard]] Result apply_selection(const SelectionRequest& request);
     [[nodiscard]] Result undo(Target expected);
     [[nodiscard]] Result redo(Target expected);
 
@@ -188,10 +207,11 @@ private:
         std::uint16_t opacity{65535};
     };
     using ColorEdit = std::shared_ptr<ColorStroke>;
+    using MaskEdit = std::shared_ptr<SelectionEdit>;
     struct Edit {
         LayerId layer;
         std::size_t bytes; // Keep the same reservation in both directions.
-        std::variant<StrokeEdit, AddedLayer, ColorEdit> action;
+        std::variant<StrokeEdit, AddedLayer, ColorEdit, MaskEdit> action;
         std::size_t saved_tiles{};
     };
     struct Contact {
@@ -226,6 +246,7 @@ private:
     [[nodiscard]] std::size_t free_color_tiles() const noexcept;
     Result color_ink(InkEvent, Brush, BrushPaint);
     Bounds exchange_color(Edit& edit, bool forward) noexcept;
+    Bounds exchange_selection(Edit& edit);
     LayerId insert_layer(const AddedLayer& addition);
     Result add_layer(AddedLayer addition, std::size_t bytes);
     void commit_change() noexcept;

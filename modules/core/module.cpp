@@ -293,12 +293,17 @@ Result Document::ink(Target expected, InkEvent event, Brush brush, BrushPaint pa
             return {Verdict::Invalid};
         const auto p = paint.foreground;
         const bool buildup = brush.builds_up();
-        if (p.r > p.a || p.g > p.a || p.b > p.a || paint.wet || paint.pickup) return {Verdict::Invalid};
+        if (p.r > p.a || p.g > p.a || p.b > p.a) return {Verdict::Invalid};
+        // Initial wet contract: sample-driven Round/Uniform hue pickup.
+        // Reject incompatible operations before creating the contact.
+        if (paint.wet ? (!paint.pickup || brush.eraser || buildup || brush.shape != TipShape::Round)
+                      : paint.pickup != 0)
+            return {Verdict::Invalid};
         // Buildup interprets deposit as dab flow, so solid black does not
         // need a color-layer promotion simply to paint at low flow.
         use_color = (layers_.has_color() && layer_pixels(expected.layer).is_color()) ||
             (!brush.eraser && (p != color::Rgba16{0, 0, 0, 65535} ||
-                              (!buildup && paint.deposit != 65535)));
+                              (!buildup && paint.deposit != 65535) || paint.wet));
     } else {
         const auto status = check_proposal(target(), expected, false);
         if (status != Verdict::Ready) return {status};
@@ -431,6 +436,8 @@ Result Document::undo(Target expected) {
         damage = addition->damage;
     } else if (std::holds_alternative<ColorEdit>(edit.action)) {
         damage = exchange_color(edit, false);
+    } else if (std::holds_alternative<MaskEdit>(edit.action)) {
+        damage = exchange_selection(edit);
     } else {
         damage = std::get<StrokeEdit>(edit.action).restore();
     }
@@ -459,6 +466,9 @@ Result Document::redo(Target expected) {
     } else if (std::holds_alternative<ColorEdit>(edit.action)) {
         if (!editable_layer(edit.layer)) return {Verdict::Invalid};
         damage = exchange_color(edit, true);
+    } else if (std::holds_alternative<MaskEdit>(edit.action)) {
+        if (!editable_layer(edit.layer)) return {Verdict::Invalid};
+        damage = exchange_selection(edit);
     } else {
         if (!editable_layer(edit.layer)) return {Verdict::Invalid};
         layers_.select_layer(edit.layer);
