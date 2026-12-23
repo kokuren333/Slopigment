@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "modules/core/reference_image.hpp"
-#include <bit>
 #include <algorithm>
 #include <iterator>
 #include <fstream>
@@ -51,10 +50,14 @@ Image bmp(const Document& doc,std::span<const std::uint8_t> bytes,int x,int y) {
     if((size && size!=bytes.size()) || dib<40 || dib>bytes.size()-14 ||
        off<14ULL+dib || off>bytes.size() || le(bytes,26,2)!=1 || le(bytes,30,4)!=0)
         invalid("unsupported or malformed BMP");
-    const auto width=std::bit_cast<std::int32_t>(le(bytes,18,4));
-    const auto signed_h=std::bit_cast<std::int32_t>(le(bytes,22,4));
-    if(signed_h==std::numeric_limits<std::int32_t>::min()) invalid("invalid BMP height");
-    const int height=signed_h<0?-signed_h:signed_h;
+    const auto raw_width=le(bytes,18,4), raw_height=le(bytes,22,4);
+    // Read the BMP two's-complement height sign bit explicitly. Keep row
+    // orientation independent of the magnitude calculation on all compilers.
+    const bool top_down=(raw_height & 0x80000000u)!=0;
+    const auto magnitude=top_down ? (0u-raw_height) : raw_height;
+    if(raw_width>static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
+       magnitude>static_cast<std::uint32_t>(std::numeric_limits<int>::max())) invalid("invalid BMP dimensions");
+    const int width=static_cast<int>(raw_width), height=static_cast<int>(magnitude);
     const auto bits=le(bytes,28,2);
     if(bits!=24 && bits!=32) invalid("BMP must be 24/32-bit BI_RGB");
     check_fit(doc,x,y,width,height);
@@ -63,7 +66,7 @@ Image bmp(const Document& doc,std::span<const std::uint8_t> bytes,int x,int y) {
     if(stride*height>bytes.size()-off) invalid("truncated BMP pixels");
     Image out{width,height,std::vector<std::uint8_t>(std::size_t(width)*height*4)};
     for(int v=0;v<height;++v) {
-        const auto row=off+stride*(signed_h>0?height-1-v:v);
+        const auto row=off+stride*(top_down?v:height-1-v);
         for(int u=0;u<width;++u) {
             const auto src=static_cast<std::size_t>(row+u*bpp), dst=(std::size_t(v)*width+u)*4;
             out.rgba[dst]=bytes[src+2];out.rgba[dst+1]=bytes[src+1];out.rgba[dst+2]=bytes[src];
