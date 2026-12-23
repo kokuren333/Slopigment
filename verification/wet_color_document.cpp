@@ -10,7 +10,7 @@ using core::BrushPaint;
 using core::Document;
 using color::Rgba16;
 static constexpr Rgba16 red{65535,0,0,65535}, blue{0,0,65535,65535}, black{0,0,0,65535};
-static constexpr Brush round{1,1};
+static constexpr Brush round_brush{1,1};
 static BrushPaint paint(Rgba16 color, bool wet=false, std::uint16_t pickup=0) {
     BrushPaint p;
     p.foreground=color; p.wet=wet; p.pickup=pickup;
@@ -27,7 +27,7 @@ static auto capture(const Document& doc) {
 }
 static void dot(Document& doc,int x,int y, BrushPaint p) {
     const auto t=doc.target();
-    CHECK(doc.ink(t,{Event::Begin,1,{x,y,65535,true}}, round,p).verdict==Verdict::Ready);
+    CHECK(doc.ink(t,{Event::Begin,1,{x,y,65535,true}}, round_brush,p).verdict==Verdict::Ready);
     CHECK(doc.ink(t,{Event::End,1,{}}).committed);
 }
 int main() {
@@ -46,7 +46,7 @@ int main() {
     const auto before=capture(doc);
     const auto expected=doc.target();
     const auto history=doc.undo_depth();
-    CHECK(doc.ink(expected,{Event::Begin,7,{62,16,65535,true}},round,wet).verdict==Verdict::Ready);
+    CHECK(doc.ink(expected,{Event::Begin,7,{62,16,65535,true}},round_brush,wet).verdict==Verdict::Ready);
     CHECK(pixel(doc,62,16)==mixed);
     // Carry the picked-up color into a transparent tile, across x=64.
     CHECK(doc.ink(expected,{Event::Move,7,{66,16,65535,true}}).verdict==Verdict::Ready);
@@ -55,7 +55,7 @@ int main() {
     CHECK(cancel.verdict==Verdict::Ready && !cancel.committed && !cancel.damage.empty());
     CHECK(capture(doc)==before && doc.target()==expected && doc.undo_depth()==history);
 
-    CHECK(doc.ink(expected,{Event::Begin,7,{62,16,65535,true}},round,wet).verdict==Verdict::Ready);
+    CHECK(doc.ink(expected,{Event::Begin,7,{62,16,65535,true}},round_brush,wet).verdict==Verdict::Ready);
     CHECK(doc.ink(expected,{Event::Move,7,{66,16,65535,true}}).verdict==Verdict::Ready);
     CHECK(doc.ink(expected,{Event::Move,7,{66,16,65535,true}}).verdict==Verdict::Ready);
     CHECK(pixel(doc,66,16)==mixed);
@@ -75,7 +75,7 @@ int main() {
     dot(mono,8,8,paint(black));
     const auto mono_before=capture(mono);
     const auto t=mono.target();
-    CHECK(mono.ink(t,{Event::Begin,2,{8,8,65535,true}},round,paint(red,true,65535)).verdict==Verdict::Ready);
+    CHECK(mono.ink(t,{Event::Begin,2,{8,8,65535,true}},round_brush,paint(red,true,65535)).verdict==Verdict::Ready);
     CHECK(mono.ink(t,{Event::Move,2,{12,8,65535,true}}).verdict==Verdict::Ready);
     CHECK(pixel(mono,12,8)==black);
     CHECK(mono.ink(t,{Event::End,2,{}}).committed && mono.layer_pixels(t.layer).is_color());
@@ -89,13 +89,13 @@ int main() {
         CHECK(mono.ink(t2,{Event::Begin,9,{8,8,65535,true}},b,p).verdict==Verdict::Invalid);
         CHECK(!mono.drawing() && mono.target()==t2 && capture(mono)==mono_before);
     };
-    fail(round,paint(blue,true,0));
-    fail(round,paint(blue,false,1));
+    fail(round_brush,paint(blue,true,0));
+    fail(round_brush,paint(blue,false,1));
     fail(Brush{1,1,true},wet);
     fail(Brush{1,1,false,TipShape::Soft},wet);
     fail(Brush{1,1,false,TipShape::Round,0,Deposition::Buildup},wet);
     CHECK(mono.set_locked(mono.target(),true)==Verdict::Ready);
-    CHECK(mono.ink(mono.target(),{Event::Begin,9,{8,8,65535,true}},round,wet).verdict==Verdict::Invalid);
+    CHECK(mono.ink(mono.target(),{Event::Begin,9,{8,8,65535,true}},round_brush,wet).verdict==Verdict::Invalid);
 
     Document black_wet(3,32,32);
     dot(black_wet, 8, 8, paint(black,true,32768));
@@ -107,7 +107,7 @@ int main() {
         dot(*d,8,8,paint(red));
         const auto start=d->target();
         const auto first=static_cast<std::uint16_t>(d==&low_high?16384:65535);
-        CHECK(d->ink(start,{Event::Begin,2,{8,8,first,true}},round,wet).verdict==Verdict::Ready);
+        CHECK(d->ink(start,{Event::Begin,2,{8,8,first,true}},round_brush,wet).verdict==Verdict::Ready);
         if(d==&low_high) {
             CHECK(d->ink(start,{Event::Move,2,{8,8,16384,true}}).verdict==Verdict::Ready);
             CHECK(d->ink(start,{Event::Move,2,{8,8,65535,true}}).verdict==Verdict::Ready);
@@ -127,7 +127,7 @@ int main() {
     Document limited(6,140,32,core::HistoryLimits{64,100u*1024});
     const auto limited_start=limited.target();
     const auto limited_before=capture(limited);
-    CHECK(limited.ink(limited_start,{Event::Begin,3,{62,16,65535,true}},round,wet).verdict==Verdict::Ready);
+    CHECK(limited.ink(limited_start,{Event::Begin,3,{62,16,65535,true}},round_brush,wet).verdict==Verdict::Ready);
     CHECK(pixel(limited,62,16)==blue);
     const auto aborted=limited.ink(limited_start,{Event::Move,3,{66,16,65535,true}});
     CHECK(aborted.verdict==Verdict::Invalid && aborted.history_limit_exceeded);
