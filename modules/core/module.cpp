@@ -531,4 +531,17 @@ Verdict Document::set_opacity(Target expected, int opacity) {
     return Verdict::Ready;
 }
 
+Verdict Document::set_name(Target expected, std::string_view name) {
+    if (const auto status = check_idle(expected); status != Verdict::Ready) return status;
+    if (!find_layer(expected.layer) || name.size() > 4096 || !LayerModel::valid_name(name))
+        return Verdict::Invalid;
+    auto& stored = layers_.layers_[layers_.ink_index(expected.layer)].name;
+    if (stored != name) {
+        std::string replacement(name);
+        stored.swap(replacement);
+        commit_change();
+    }
+    return Verdict::Ready;
+}
+
 } // namespace slopigment::studio::core

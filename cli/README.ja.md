@@ -1,4 +1,4 @@
-# Slopigment2 CLI（実験版 0.3）
+# Slopigment2 CLI（実験版 0.4）
 
 旧Studioを起動せず、clean-coreの Document を操作する実行ファイル。C++20/CMakeでネットワーク、Python、Qt、外部JSONライブラリ不要。Windows実機での状態はCI結果を参照。
 
@@ -40,7 +40,7 @@ MSVCのマルチ構成なら build/Release/slopigment2.exe。Linuxなら build/s
 - open PATH [standard|a4] / save PATH: 実験版SLCR v1（旧SLPJ非互換）。
 - export PATH.bmp: 白紙上の可視層を合成した24bit sRGBプレビュー。編集原稿を変更しない。
 - info: サイズ、容量モード、積層順ID、可視性、不透明度、ロック。
-- layer-new / layer-select ID / layer-lock 0|1 / layer-visible 0|1 / layer-opacity 0..65535。ID0は固定紙。
+- layer-new / layer-select ID / layer-lock 0|1 / layer-visible 0|1 / layer-opacity 0..65535 / layer-name "UTF-8名"。ID0は固定紙。nameは空文字で解除、4096 UTF-8バイト以内。名前だけの変更はUndo履歴に追加せず、revisionを進める。ロック済み描画層でも名前の編集は可能（保護セルは不可）。infoのnameから確認。
 - brush SHAPE RADIUS GRAIN R G B A WIDTH_PRESSURE OPACITY_PRESSURE DENSITY: round/ink/flat/soft/eraser、半径1..1024px、紙目0..100、RGBA各0..255（A1..255）、筆圧による線幅/濃度0/1、density 1..100%。eraserは紙目0、RGBA=0 0 0 255。
 - stroke X Y PRESSURE [X Y PRESSURE ...] : 1..65536点、文書座標、0..65535校正済筆圧。先頭は正値。0筆圧は芯を切る。Document::inkにBegin/Move/Endを渡し一接触が一編集単位。
 - undo / redo / pixel ID|composite X Y: premultiplied linear RGBA16値。ID指定時は可視性・不透明度前。
@@ -85,3 +85,20 @@ AIが非同期に計画を作る場合、info応答の識別子を保持し、�
 
 - anim-frame-pixel FRAME X Y は指定フレームの合成済みpremultiplied linear RGBA16を返す。紙を含めないため空フレームは透明。
 - anim-frame-export FRAME PATH.bmp は全トラックを背景→人物→効果順で合成し、白紙上に平坦化したBMPを行単位で出力する。選択セルのexportとは別。動画出力は未対応。
+
+## レイヤー付きPSDの書き出し
+
+    new 128 96
+    layer-name "Background"
+    brush round 5 0 255 100 0 255 0 0 100
+    stroke 10 20 65535 110 20 65535
+    layer-new
+    layer-name "人物 線画"
+    brush ink 3 0 0 0 0 255 1 1 100
+    stroke 12 60 4096 90 70 65535
+    save "原稿.slcr"
+    export-psd "原稿.psd"
+
+export-psd PATH.psd は原稿の編集層を別々のPSDレイヤーにする（固定白紙も書き出す）。8bit RGB/アルファへの変換であり、SLCRの16bit編集正本の代替ではない。標準PSDの寸法上限30000px、書き出し容量上限あり、既存ファイルの上書き拒否。名前、可視性、不透明度はレイヤー単位。タイムラインモードは選択セルのみで、全フレームのPSD束ではない。PSD読込、Photoshop/CSPの専用機能・レイヤー構造・互換性の全面保証は対象外。
+
+CLIP STUDIO PAINTでは画像素材としての「読み込み」ではなく、PSDを文書として「開く」操作を選ぶ。レイヤー付きPSDの形式出力は検証対象だが、CSP実機動作までは未確認。
