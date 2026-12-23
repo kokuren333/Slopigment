@@ -384,7 +384,22 @@ LayerId Document::insert_layer(const AddedLayer& addition) {
     if (const auto* source = std::get_if<std::shared_ptr<const Canvas>>(&addition.pixels))
         ink.emplace(**source);
     const auto selected = layers_.selected_id();
-    const auto layer = layers_.create_layer();
+    // Prepare every potentially allocating part of reference metadata
+    // before issuing an ID. No observer may access Document mid-operation.
+    std::string name = addition.reference ? "Reference" : "";
+    const auto next = layers_.last_layer_id() + 1;
+    if (addition.reference) locked_.insert(next);
+    LayerId layer;
+    try {
+        layer = layers_.create_layer();
+    } catch (...) {
+        if (addition.reference) locked_.erase(next);
+        throw;
+    }
+    if (addition.reference) {
+        layers_.layers_[layers_.ink_index(layer)].name = std::move(name);
+        layers_.set_visible(layer, false);
+    }
     if (ink) layers_.selected_canvas() = std::move(*ink);
     else layers_.set_color(layer, std::get<std::shared_ptr<color::Surface>>(addition.pixels));
     layers_.set_opacity(layer, addition.opacity);

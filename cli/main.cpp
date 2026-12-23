@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "modules/core/checkpoint.hpp"
 #include "modules/core/psd.hpp"
+#include "modules/core/reference_image.hpp"
 #include "modules/animation/checkpoint.hpp"
 #include "modules/animation/render.hpp"
 #include <charconv>
@@ -220,7 +221,7 @@ struct Session {
     static bool guarded(std::string_view op) {
         return op=="stroke"||op=="select-edit"||op=="undo"||op=="redo"||op=="layer-new"||
             op=="layer-select"||op=="layer-lock"||op=="layer-visible"||op=="layer-opacity"||
-            op=="save"||op=="export"||op=="layer-name"||op=="export-psd";
+            op=="save"||op=="export"||op=="layer-name"||op=="export-psd"||op=="reference";
     }
     std::string timeline_info() {
         const auto& t=anim();const auto f=t.rate();
@@ -379,6 +380,20 @@ struct Session {
         }
         if(op=="export") {exact(a,2);bmp(x,path(a[1]));return "";}
         if(op=="export-psd"){exact(a,2);core::psd::export_psd(x,path(a[1]));return "";}
+        if(op=="reference") {
+            if(timeline)invalid("reference import on a timeline cel is not supported");
+            if(a.size()!=4&&a.size()!=5)invalid("reference PATH X Y [top|above-paper]");
+            auto position=core::LayerPosition::AbovePaper;
+            if(a.size()==5) {
+                if(a[4]=="top")position=core::LayerPosition::Top;
+                else if(a[4]!="above-paper")invalid("unknown layer position");
+            }
+            const auto left=integer(a[2],0,x.layers().width()-1),top=integer(a[3],0,x.layers().height()-1);
+            const auto r=core::reference_image::import_image(*d,path(a[1]),left,top,position);
+            result(r);
+            return ",\"committed\":"+boolean(r.committed)+
+                (r.committed?",\"reference_layer\":"+std::to_string(x.layers().last_layer_id()):"");
+        }
         if(op=="info") {
             exact(a,1);
             std::string s=",\"width\":"+std::to_string(x.layers().width())+
@@ -526,11 +541,12 @@ int entry(const std::vector<fs::path>& a) {
     _setmode(_fileno(stdin),_O_BINARY);_setmode(_fileno(stdout),_O_BINARY);
 #endif
     if(a.size()==1)return process(std::cin);
-    if(a.size()==2&&a[1]==L"--version"){std::cout<<"slopigment2 CLI 0.4 (SLCR v1, SLAN v1, PSD export)\n";return 0;}
+    if(a.size()==2&&a[1]==L"--version"){std::cout<<"slopigment2 CLI 0.4.1 (SLCR v1, SLAN v1, PSD export, reference import)\n";return 0;}
     if(a.size()==2&&a[1]==L"--help"){
         std::cout<<"slopigment2 [--script PATH | --version | --help]\n"
           "UTF-8 commands on stdin; JSON lines on stdout.\n"
           "new W H [standard|a4]; open PATH [standard|a4]; save PATH; export PATH.bmp; export-psd PATH.psd; info\n"
+          "reference PATH X Y [top|above-paper] (hidden, locked reference layer)\n"
           "layer-new; layer-select ID; layer-lock 0|1; layer-visible 0|1; layer-opacity 0..65535; layer-name TEXT\n"
           "brush SHAPE RADIUS GRAIN R G B A WIDTH_PRESSURE OPACITY_PRESSURE DENSITY\n"
           "stroke X Y PRESSURE [X Y PRESSURE ...]; undo; redo; pixel ID|composite X Y\n"

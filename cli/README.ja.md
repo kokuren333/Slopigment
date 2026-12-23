@@ -1,4 +1,4 @@
-# Slopigment2 CLI（実験版 0.4）
+# Slopigment2 CLI（実験版 0.4.1）
 
 旧Studioを起動せず、clean-coreの Document を操作する実行ファイル。C++20/CMakeでネットワーク、Python、Qt、外部JSONライブラリ不要。Windows実機での状態はCI結果を参照。
 
@@ -102,3 +102,7 @@ AIが非同期に計画を作る場合、info応答の識別子を保持し、�
 export-psd PATH.psd は原稿の編集層を別々のPSDレイヤーにする（固定白紙も書き出す）。8bit RGB/アルファへの変換であり、SLCRの16bit編集正本の代替ではない。標準PSDの寸法上限30000px、書き出し容量上限あり、既存ファイルの上書き拒否。名前、可視性、不透明度はレイヤー単位。タイムラインモードは選択セルのみで、全フレームのPSD束ではない。PSD読込、Photoshop/CSPの専用機能・レイヤー構造・互換性の全面保証は対象外。
 
 CLIP STUDIO PAINTでは画像素材としての「読み込み」ではなく、PSDを文書として「開く」操作を選ぶ。レイヤー付きPSDの形式出力は検証対象だが、CSP実機動作までは未確認。
+
+## 参照画像の取り込み
+
+reference PATH X Y [top|above-paper] はローカル画像を編集原稿の独立した参照レイヤーとして取り込む。既定は紙の直上（above-paper）、topで最上部。元の選択レイヤーは保持し、JSONのreference_layerで新規IDを返す。参照層は初期状態では非表示・ロック済みで、描画に混ざらない。表示したい場合はlayer-select ID → layer-visible 1 → 元の描画レイヤーを再選択する。参照を直接描き変えるには明示的な解除が必要。PNG/JPEG（8bit RGBAへの復号）と24/32bit BI_RGB BMP対応。原稿に収まる画像のみ。描画・自動トレースではなく参照画像のデータ取り込み。タイムラインセルへの取り込みは未対応。
